@@ -1,0 +1,10 @@
+{
+  "name": "@botpods-dev/sandbox-pool-protocol",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "description": "Wire protocol between a sandbox pool and the platform: frames, codec and enrollment crypto.",
+  "exports": { ".": "./src/index.ts" },
+  "files": ["src"]
+}

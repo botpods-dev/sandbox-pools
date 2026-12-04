@@ -1,0 +1,16 @@
+{
+  "name": "@botpods-dev/sandbox-pool-docker-compose",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "description": "Docker Compose sandbox pool: orchestrator, egress, Docker driver, image and operator bundle.",
+  "exports": { ".": "./src/index.ts", "./testing": "./test/fake-docker.ts" },
+  "scripts": {
+    "build": "esbuild src/main.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/main.js"
+  },
+  "dependencies": {
+    "@botpods-dev/sandbox-pool-agent": "*",
+    "@botpods-dev/sandbox-pool-protocol": "*"
+  }
+}

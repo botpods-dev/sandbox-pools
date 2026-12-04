@@ -1,0 +1,80 @@
+# Configuration
+
+The Docker Compose provider is configured through environment variables in `providers/docker-compose/.env` (read by
+`compose.yaml`). Defaults below are those of the orchestrator and `compose.yaml`. Values outside the stated range make
+the orchestrator refuse to start.
+
+## Variables you set in `.env`
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `POOL_TOKEN` | empty | One-time registration token (`sbpr_...`). Needed on **first boot only**; remove it after the pool enrolled. Without it and without a stored identity the orchestrator exits with `POOL_TOKEN is required on first boot`. |
+| `PLATFORM_URL` | `https://platform.botpods.app` | Base URL of the platform. Used by the orchestrator and the egress. |
+| `POOL_IMAGE` | `sandbox-pool:local` | Image used for the orchestrator, the egress and workspace sandboxes. Point it at your own registry for multi-host installs. |
+| `POOL_BROWSER_IMAGE` | `sandbox-pool-browser:local` | Image browser sandboxes start from. If empty, the pool does not advertise the `browser` capability. |
+| `POOL_BROWSER_SECCOMP` | `/opt/pool/seccomp-browser.json` | Seccomp profile for browser sandboxes (a path inside the pool image), or `unconfined`. The default is Docker's default profile plus the user-namespace syscalls Chromium's sandbox needs. Prefer it over `unconfined`. |
+| `POOL_MAX_SANDBOXES` | `10` | Maximum number of **running** sandboxes (workspace and browser together). Range 1 to 1000. Requests beyond it fail with `pool_capacity`. Raise it only as far as your host's CPU, memory and disk allow. |
+| `POOL_DEFAULT_CPUS` | `1` | CPU limit when the platform does not name an instance size. Range 0.1 to 64. |
+| `POOL_DEFAULT_MEMORY_MB` | `2048` | Memory limit (MiB), no swap, when no instance size is named. Range 128 to 262144. |
+| `POOL_DEFAULT_PIDS` | `1024` | Process limit per sandbox when no instance size is named. Range 32 to 65536. |
+| `POOL_TMPFS_MB` | `256` | Size of `/tmp` and `/var/tmp` in each sandbox. It counts against the sandbox's memory. Range 16 to 8192. |
+| `POOL_RUNTIME` | empty | Container runtime for sandboxes. Set `runsc` to run them under gVisor. If Docker does not know the runtime, starting a sandbox fails with `internal`. |
+| `WARM_POOL` | `0` | **Not implemented.** A non-zero value only logs a warning. |
+| `LOG_LEVEL` | `info` | Log verbosity of the orchestrator. Logs are JSON lines and never contain secrets. |
+
+## Instance sizes
+
+When the platform names an instance size for a sandbox, these limits apply instead of the defaults above:
+
+| Size | CPUs | Memory | PIDs |
+|---|---|---|---|
+| `lite` | 0.25 | 256 MiB | 256 |
+| `basic` | 0.5 | 1 GiB | 512 |
+| `standard-1` | 0.5 | 4 GiB | 1024 |
+| `standard-2` | 1 | 6 GiB | 2048 |
+| `standard-3` | 2 | 8 GiB | 2048 |
+| `standard-4` | 4 | 12 GiB | 4096 |
+
+Browser sandboxes default to `standard-1`. Plan your host's total memory against `POOL_MAX_SANDBOXES` times the size you
+expect. The pool enforces per-sandbox limits but does not check that they fit your host.
+
+## Variables set by `compose.yaml` (normally leave alone)
+
+These wire the services together. Change them only if you modify the Compose file.
+
+| Variable | Default in Compose | Meaning |
+|---|---|---|
+| `DOCKER_HOST` | `tcp://socket-proxy:2375` | Docker API endpoint (the filtering proxy). |
+| `SANDBOX_NETWORK` | `sandbox-pool-sandbox` | Internal network sandboxes join. |
+| `CA_VOLUME` | `sandbox-pool-ca` | Volume with the public CA certificate, mounted read-only into sandboxes. |
+| `PLATFORM_PROXY` | `http://egress-control:3129` | CONNECT proxy the orchestrator uses to reach the platform. Empty means connect directly. |
+| `EGRESS_REGISTRY_URL` | `http://egress-control:9101` | Where the orchestrator registers sandbox IPs with the egress. |
+| `SANDBOX_PROXY_URL` | `http://egress-sandbox:3128` | Proxy URL as seen from inside a sandbox. |
+| `IDENTITY_DIR` | `/identity` | Where the orchestrator keeps its identity. |
+| `EGRESS_IDENTITY_DIR` | `/identity-egress` | Where the egress reads its keys (read-only). |
+| `EGRESS_CA_DIR` | `/egress-ca` | Where the egress keeps the CA key and certificate. |
+| `POOL_CA_DIR` | `/pool-ca` | Where the egress publishes the public CA certificate. |
+| `EGRESS_PROXY_PORT` | `3128` | Sandbox-facing proxy port. |
+| `EGRESS_REGISTRY_PORT` | `9101` | Registry API port (control network only). |
+| `EGRESS_PLATFORM_PROXY_PORT` | `3129` | Platform CONNECT proxy port (control network only). |
+| `EGRESS_SANDBOX_BIND` / `EGRESS_CONTROL_BIND` | set by the entrypoint | Interface addresses the egress listens on. |
+| `EGRESS_SANDBOX_ALIAS` / `EGRESS_CONTROL_ALIAS` | `egress-sandbox` / `egress-control` | Network aliases of the egress. |
+
+## Volumes and networks
+
+| Name | Purpose |
+|---|---|
+| `sandbox-pool_pool-identity` | Pool identity and keys. The egress mounts only its own subdirectory, read-only. |
+| `sandbox-pool_egress-ca` | Local CA private key and certificate. Never mounted into sandboxes. |
+| `sandbox-pool-ca` | Only `ca.crt`, mounted read-only into sandboxes. |
+| `ws-<key>` | One workspace (mounted at `/workspace`). |
+| `br-<key>` | One browser profile (mounted at `/profile`). |
+| `sandbox-pool-sandbox`, `-control`, `-docker` (internal), `-outside` | See [security.md](security.md). |
+
+Sandbox containers are named `sbx-ws-<key>` and `sbx-br-<key>` and labelled `sandbox-pool.*`.
+
+## Idle behavior
+
+The platform chooses when a sandbox is considered idle (`inactivityMs`) and its persistence. After the idle period a
+sandbox with persistence `pool-volume` is stopped and its volume is kept; a sandbox with persistence `none` is destroyed
+with its volume. Running processes and port traffic count as activity.
