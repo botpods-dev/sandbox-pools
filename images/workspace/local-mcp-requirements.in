@@ -1,0 +1,4 @@
+# Released MCP adapter, launcher HTTP library, Python package runner.
+mcp-proxy==0.14.0
+aiohttp==3.14.4
+uv==0.13.7

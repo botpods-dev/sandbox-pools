@@ -1,0 +1,17 @@
+# Used by BuildKit for providers/docker-compose/Dockerfile: keep the repo-root build context small.
+*
+!package.json
+!package-lock.json
+!tsconfig.base.json
+!packages
+!providers
+!images/workspace/local-mcp-requirements.txt
+!images/workspace/local_mcp_launcher.py
+!images/browser/package.json
+!images/browser/package-lock.json
+!images/browser/service
+packages/**/node_modules
+providers/**/node_modules
+packages/**/dist
+providers/**/dist
+providers/**/.env

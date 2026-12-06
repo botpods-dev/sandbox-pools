@@ -1,0 +1,14 @@
+{
+  "name": "browser-action-service",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "In-container browser action service. The playwright-core client MUST equal the base image's bundled browser build.",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "playwright-core": "1.65.1",
+    "tar": "7.5.24"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "@botpods-dev/sandbox-pool-egress",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "description": "Egress core: secret placeholder swap, response scrubbing and egress policy helpers.",
+  "exports": { ".": "./src/index.ts" },
+  "files": ["src"]
+}

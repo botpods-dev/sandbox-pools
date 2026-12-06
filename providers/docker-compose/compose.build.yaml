@@ -1,0 +1,20 @@
+# Build-from-source override. Use ONLY from a repository checkout; a customer who installs prebuilt images
+# (POOL_IMAGE / POOL_BROWSER_IMAGE, see scripts/build-images.sh) never needs this file:
+#
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+#
+# The build context is the repository root (../..).
+x-build: &build
+  build:
+    context: ../..
+    dockerfile: providers/docker-compose/Dockerfile
+
+services:
+  identity-init: *build
+  egress: *build
+  orchestrator: *build
+  browser-image:
+    build:
+      context: ../..
+      dockerfile: providers/docker-compose/Dockerfile
+      target: browser

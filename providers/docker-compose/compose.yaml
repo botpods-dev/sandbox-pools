@@ -1,0 +1,158 @@
+# Sandbox pool (docker compose). See README.md. Run on a DEDICATED VM.
+#
+# Prebuilt images (no repository needed; this file + .env + seccomp-browser.json are enough):
+#   cp .env.example .env     # set POOL_TOKEN (first boot only) and POOL_IMAGE / POOL_BROWSER_IMAGE
+#   docker compose pull && docker compose up -d --no-build
+# From a repository checkout (adds the build sections of compose.build.yaml):
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+#
+# Traffic model
+#   sandbox  (internal)  sandboxes + egress + orchestrator. No route out; the egress proxy is the only way out.
+#   control  (internal)  orchestrator <-> egress (registry API, platform CONNECT proxy). Sandboxes are NEVER attached.
+#   docker   (internal)  orchestrator <-> socket-proxy only.
+#   outside              egress only. The one network with a default route.
+name: sandbox-pool
+
+x-pool-image: &pool-image
+  # No build section here on purpose: this file must work without the repository (compose.build.yaml builds).
+  image: ${POOL_IMAGE:-sandbox-pool:local}
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  # Filtering proxy over the Docker socket: only the API groups the orchestrator needs. It is still root-equivalent
+  # on the host (see README "Docker socket risk"); that is why the whole bundle must run on a dedicated VM.
+  socket-proxy:
+    image: tecnativa/docker-socket-proxy:0.3.0
+    restart: unless-stopped
+    environment:
+      CONTAINERS: "1"
+      EXEC: "1"
+      VOLUMES: "1"
+      NETWORKS: "1"
+      IMAGES: "1"
+      POST: "1"
+      # everything else stays at the proxy default (denied): swarm, secrets, services, build, plugins, system, info...
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [docker]
+
+  # One-shot: lays out the identity volume so the egress can mount only its own subdirectory.
+  identity-init:
+    <<: *pool-image
+    user: "0:0"
+    environment:
+      ROLE: init
+    volumes:
+      - pool-identity:/identity
+    network_mode: none
+    restart: "no"
+
+  # Carries the image browser sandboxes start from (Dockerfile target `browser`: Playwright + Chromium + the unchanged
+  # images/browser action service), so `docker compose pull` fetches it. It never runs anything: the orchestrator starts
+  # browser sandboxes from it. (compose.build.yaml builds it.) Skip the large image by removing this service, its
+  # depends_on entry and POOL_BROWSER_IMAGE: the pool then has no browser capability.
+  browser-image:
+    image: ${POOL_BROWSER_IMAGE:-sandbox-pool-browser:local}
+    entrypoint: ["/bin/true"]
+    network_mode: none
+    restart: "no"
+
+  egress:
+    <<: [*pool-image, *hardening]
+    user: "10001:10001"
+    environment:
+      ROLE: egress
+      PLATFORM_URL: ${PLATFORM_URL:-https://platform.botpods.app}
+    volumes:
+      # Only the egress' own keys, read-only. The orchestrator's private key is not visible here.
+      - type: volume
+        source: pool-identity
+        target: /identity-egress
+        read_only: true
+        volume:
+          subpath: egress
+      # The CA private key never leaves this volume.
+      - egress-ca:/egress-ca
+      # Only ca.crt is published here (the orchestrator mounts it read-only into sandboxes).
+      - pool-ca:/pool-ca
+    networks:
+      sandbox:
+        aliases: [egress-sandbox]
+      control:
+        aliases: [egress-control]
+      outside: {}
+    depends_on:
+      identity-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "/opt/pool/node", "/opt/pool/dist/main.js", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  orchestrator:
+    <<: [*pool-image, *hardening]
+    user: "10001:10001"
+    environment:
+      ROLE: orchestrator
+      PLATFORM_URL: ${PLATFORM_URL:-https://platform.botpods.app}
+      # Required on first boot only; the identity volume keeps the keys afterwards.
+      POOL_TOKEN: ${POOL_TOKEN:-}
+      # Image the orchestrator starts sandboxes from (the same image).
+      POOL_IMAGE: ${POOL_IMAGE:-sandbox-pool:local}
+      # Image browser sandboxes start from (empty = no browser capability). See README "Browser sandboxes".
+      POOL_BROWSER_IMAGE: ${POOL_BROWSER_IMAGE:-sandbox-pool-browser:local}
+      # `unconfined`, or a seccomp profile path inside this image; the default allows the user namespaces Chromium's sandbox needs.
+      POOL_BROWSER_SECCOMP: ${POOL_BROWSER_SECCOMP:-/opt/pool/seccomp-browser.json}
+      POOL_MAX_SANDBOXES: ${POOL_MAX_SANDBOXES:-10}
+      POOL_RUNTIME: ${POOL_RUNTIME:-}
+      POOL_DEFAULT_CPUS: ${POOL_DEFAULT_CPUS:-1}
+      POOL_DEFAULT_MEMORY_MB: ${POOL_DEFAULT_MEMORY_MB:-2048}
+      POOL_DEFAULT_PIDS: ${POOL_DEFAULT_PIDS:-1024}
+      POOL_TMPFS_MB: ${POOL_TMPFS_MB:-256}
+      WARM_POOL: ${WARM_POOL:-0}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DOCKER_HOST: tcp://socket-proxy:2375
+      SANDBOX_NETWORK: sandbox-pool-sandbox
+      CA_VOLUME: sandbox-pool-ca
+      PLATFORM_PROXY: http://egress-control:3129
+      EGRESS_REGISTRY_URL: http://egress-control:9101
+      SANDBOX_PROXY_URL: http://egress-sandbox:3128
+    volumes:
+      - pool-identity:/identity
+    networks: [docker, control, sandbox]
+    depends_on:
+      identity-init:
+        condition: service_completed_successfully
+      browser-image:
+        condition: service_completed_successfully
+      socket-proxy:
+        condition: service_started
+      egress:
+        condition: service_healthy
+
+networks:
+  sandbox:
+    name: sandbox-pool-sandbox
+    internal: true
+  control:
+    name: sandbox-pool-control
+    internal: true
+  docker:
+    name: sandbox-pool-docker
+    internal: true
+  outside:
+    name: sandbox-pool-outside
+
+volumes:
+  pool-identity: {}
+  egress-ca: {}
+  # Fixed name: the orchestrator mounts it by name into every sandbox (read-only).
+  pool-ca:
+    name: sandbox-pool-ca
