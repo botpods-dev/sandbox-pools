@@ -15,6 +15,7 @@ Logs are JSON lines and never contain secrets.
 | Symptom | Cause and fix |
 |---|---|
 | `POOL_TOKEN is required on first boot` | No identity in the volume and no token. Set `POOL_TOKEN` in `.env`. |
+| `POOL_INSTANCE_TYPES invalid: ...` or `POOL_DEFAULT_INSTANCE is "..."` | The instance list or a default instance name in `.env` is invalid; the message names the problem. | Fix the JSON or the name ([configuration.md](configuration.md#instance-types)) and run `docker compose up -d`. |
 | `enrollment failed: HTTP 401` | The token is spent, expired (one hour) or wrong. Create a new token for the pool (Environments, Sandbox pools, Re-enroll), put it in `.env`, run `docker compose up -d`. The container waits 60 seconds before exiting so it does not hot-loop. |
 | `enrollment failed: HTTP 403` | The pool was revoked. Create a new pool. |
 | `docker compose` rejects the file (`volume.subpath`) | Compose plugin older than v2.24. Upgrade it. |
@@ -41,6 +42,7 @@ These are the codes the platform shows for a failed sandbox call. Most can be tr
 | `volume_missing` | Reserved for providers that can detect a vanished persistent volume. The Docker provider recreates an empty volume instead and reports a fresh workspace. | If a workspace unexpectedly resets, check whether `ws-<key>` volumes were removed or restored. |
 | `restore_failed` | A browser sandbox could not start on its existing profile volume. The volume is kept. | Check browser sandbox logs (`docker logs sbx-br-<key>`) and the seccomp/user namespace requirements below. |
 | `invalid_args` | Bad arguments, for example a file that is missing or over the size cap. | Not an operator problem unless it repeats for valid requests. |
+| `invalid_args`: `unknown instance type: <name>` | The platform asked for a size this pool does not have, usually because an Environment names a size you removed from `POOL_INSTANCE_TYPES`. | Add the size back, or change the Environment to one of the sizes the pool reports, then restart the orchestrator so the platform sees the current list ([configuration.md](configuration.md#instance-types)). |
 | `frame_too_large` | A message exceeded the 1 MiB frame limit. | None. |
 | `internal` | Unexpected provider error. The message names the cause. | See below. |
 

@@ -73,7 +73,7 @@ Text frames are JSON; binary frames carry stream chunks as `[u32 big-endian head
 
 | Frame | Direction | Shape |
 |---|---|---|
-| `hello` | pool to platform, first | `{t, protocol, version, driver, capabilities, capacity:{max, active}}` |
+| `hello` | pool to platform, first | `{t, protocol, version, driver, capabilities, capacity:{max, active}, instances?}` |
 | `welcome` | platform to pool | `{t, protocol, poolId, limits}` |
 | `req` | platform to pool | `{t, id, op, args, deadlineMs?}` |
 | `res` | pool to platform | `{t, id, ok:true, result}` or `{t, id, ok:false, error:{code, message}}` |
@@ -82,6 +82,13 @@ Text frames are JSON; binary frames carry stream chunks as `[u32 big-endian head
 | `credit` | consumer to producer | `{t, id, bytes}` flow control |
 | `cancel` | platform to pool | `{t, id}` |
 | `status` | pool to platform | `{t, capacity, sandboxes:[{resource, key, running}]}`, at most every 10 seconds |
+
+`hello.instances` is the optional list of sandbox sizes the pool offers, `{name, cpus, memoryMb, pids?}` per entry
+(`name` matches `^[a-z0-9][a-z0-9._-]{0,63}$`; `cpus` 0.01 to 256; `memoryMb` integer 64 to 1048576; `pids` integer 16 to
+1048576). Names are unique and there are at most 32 entries. Absent means the pool did not report sizes, and the platform
+keeps what it last stored. `sandbox.ensure.instance` names one of them; a pool that does not know the name fails the
+call with `invalid_args` and `unknown instance type: <name>`, and when `instance` is omitted the pool uses its own
+default. Adding the optional field needs no protocol version change.
 
 A streaming operation answers with one `res ok:true`, then chunks, then `end`. If the stream fails or is cancelled after
 that, the pool sends a **second** `res` with `ok:false` for the same id and no `end`. A `cancel` before any `res` is
@@ -154,6 +161,7 @@ A provider implements `SandboxDriver` (`packages/pool-agent/src/driver.ts`):
 interface SandboxDriver {
   readonly name: string;                  // reported in hello.driver
   readonly capabilities: PoolCapability[]; // "workspace" and/or "browser"
+  readonly instances?: PoolInstanceType[]; // sizes offered; reported in hello.instances when set
   start(): Promise<void>;                 // before first connect: reconcile from provider state
   stop(): Promise<void>;
   capacity(): PoolCapacity;               // { max, active }

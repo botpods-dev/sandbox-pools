@@ -112,9 +112,10 @@ services:
       POOL_BROWSER_SECCOMP: ${POOL_BROWSER_SECCOMP:-/opt/pool/seccomp-browser.json}
       POOL_MAX_SANDBOXES: ${POOL_MAX_SANDBOXES:-10}
       POOL_RUNTIME: ${POOL_RUNTIME:-}
-      POOL_DEFAULT_CPUS: ${POOL_DEFAULT_CPUS:-1}
-      POOL_DEFAULT_MEMORY_MB: ${POOL_DEFAULT_MEMORY_MB:-2048}
-      POOL_DEFAULT_PIDS: ${POOL_DEFAULT_PIDS:-1024}
+      # JSON array of the sandbox sizes this pool offers (empty = the built-in list). Reported to the platform.
+      POOL_INSTANCE_TYPES: ${POOL_INSTANCE_TYPES:-}
+      POOL_DEFAULT_INSTANCE: ${POOL_DEFAULT_INSTANCE:-basic}
+      POOL_DEFAULT_BROWSER_INSTANCE: ${POOL_DEFAULT_BROWSER_INSTANCE:-standard-1}
       POOL_TMPFS_MB: ${POOL_TMPFS_MB:-256}
       WARM_POOL: ${WARM_POOL:-0}
       LOG_LEVEL: ${LOG_LEVEL:-info}

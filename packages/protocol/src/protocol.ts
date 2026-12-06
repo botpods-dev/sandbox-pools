@@ -75,6 +75,21 @@ export interface PoolLimits {
 
 // ---------- Frames ----------
 
+/** One sandbox size a pool offers; the pool reports its list in `hello.instances`. */
+export interface PoolInstanceType {
+  /** Matches INSTANCE_NAME_RE. */
+  name: string;
+  /** Finite, 0.01..256. */
+  cpus: number;
+  /** Integer, 64..1048576. */
+  memoryMb: number;
+  /** Integer, 16..1048576. */
+  pids?: number;
+}
+
+export const INSTANCE_NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+export const MAX_INSTANCE_TYPES = 32;
+
 export interface HelloFrame {
   t: "hello";
   protocol: number;
@@ -82,6 +97,8 @@ export interface HelloFrame {
   driver: string;
   capabilities: PoolCapability[];
   capacity: PoolCapacity;
+  /** Sizes this pool offers (optional; absent = not reported). Unique names, at most MAX_INSTANCE_TYPES. */
+  instances?: PoolInstanceType[];
 }
 
 export interface WelcomeFrame {

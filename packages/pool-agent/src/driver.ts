@@ -2,6 +2,7 @@ import type {
   PoolCapability,
   PoolCapacity,
   PoolErrorCode,
+  PoolInstanceType,
   PoolOp,
   PoolOpArgs,
   PoolOpResult,
@@ -35,6 +36,8 @@ export interface SandboxDriver {
   /** Reported in `hello.driver`. */
   readonly name: string;
   readonly capabilities: PoolCapability[];
+  /** Sizes this pool offers; reported in `hello.instances` when set. */
+  readonly instances?: PoolInstanceType[];
   /** Run once before the first connect (e.g. reconcile from provider state). */
   start(): Promise<void>;
   stop(): Promise<void>;

@@ -6,7 +6,7 @@ import { DriverError, type OpOutput } from "@botpods-dev/sandbox-pool-agent";
 import { DockerClient } from "../src/docker-api";
 import { DockerDriver, type RegistrySyncEntry } from "../src/docker-driver";
 import { loadBrowserSeccomp } from "../src/orchestrator";
-import { loadOrchestratorConfig, type DriverConfig } from "../src/config";
+import { DEFAULT_INSTANCE_TYPES, loadOrchestratorConfig, type DriverConfig } from "../src/config";
 import { proxyHostPort, sanitizeTabs } from "../src/browser-sandbox";
 import { FakeDocker } from "./fake-docker";
 
@@ -54,7 +54,9 @@ const baseConfig = (over: Partial<DriverConfig> = {}): DriverConfig => ({
   caVolume: "sandbox-pool-ca",
   maxSandboxes: 3,
   proxyUrl: "http://egress-sandbox:3128",
-  defaults: { cpus: 1, memoryMb: 2048, pids: 1024 },
+  instances: DEFAULT_INSTANCE_TYPES,
+  defaultInstance: "basic",
+  defaultBrowserInstance: "standard-1",
   tmpfsMb: 256,
   stopTimeoutSeconds: 1,
   ...over,
@@ -155,6 +157,7 @@ describe("docker driver: browser sandboxes", () => {
     assert.ok(spec.Env!.some((e) => /^BROWSER_SERVICE_TOKEN=[0-9a-f]{64}$/.test(e)));
     assert.ok(!spec.Env!.some((e) => /^https?_proxy=/i.test(e)), "Chromium does not see proxy variables; the policy sets the proxy");
     assert.equal((driver.buildBrowserSpec(ensureArgs("b1", { instance: "lite" }), "t") as any).HostConfig.Memory, 256 * 1024 * 1024);
+    await assert.rejects(async () => driver.buildBrowserSpec(ensureArgs("b1", { instance: "nope" }), "t"), /unknown instance type: nope/);
     assert.equal((mk(baseConfig({ runtime: "runsc" })).buildBrowserSpec(ensureArgs("b1"), "t") as any).HostConfig.Runtime, "runsc");
   });
 

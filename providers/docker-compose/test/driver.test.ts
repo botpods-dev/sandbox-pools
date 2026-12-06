@@ -5,7 +5,7 @@ import type { PoolOp, PoolOpArgs } from "@botpods-dev/sandbox-pool-protocol";
 import { DriverError, type OpOutput } from "@botpods-dev/sandbox-pool-agent";
 import { DockerClient } from "../src/docker-api";
 import { DockerDriver, type RegistrySyncEntry } from "../src/docker-driver";
-import type { DriverConfig } from "../src/config";
+import { DEFAULT_INSTANCE_TYPES, type DriverConfig } from "../src/config";
 import { FakeDocker } from "./fake-docker";
 
 const baseConfig = (over: Partial<DriverConfig> = {}): DriverConfig => ({
@@ -15,7 +15,9 @@ const baseConfig = (over: Partial<DriverConfig> = {}): DriverConfig => ({
   caVolume: "sandbox-pool-ca",
   maxSandboxes: 3,
   proxyUrl: "http://egress-sandbox:3128",
-  defaults: { cpus: 1, memoryMb: 2048, pids: 1024 },
+  instances: DEFAULT_INSTANCE_TYPES,
+  defaultInstance: "basic",
+  defaultBrowserInstance: "standard-1",
   tmpfsMb: 256,
   stopTimeoutSeconds: 1,
   ...over,
@@ -96,11 +98,25 @@ describe("docker driver", () => {
     assert.deepEqual(driver.capacity(), { max: 3, active: 1 });
   });
 
+  it("uses the default instance when none is named, and rejects unknown instances", async () => {
+    await call("sandbox.ensure", ensureArgs("d1"));
+    assert.equal(fake.container("d1")!.spec.HostConfig.Memory, 1024 * 1024 * 1024, "basic is the default");
+    assert.equal(fake.container("d1")!.spec.HostConfig.PidsLimit, 512);
+    await fail(call("sandbox.ensure", ensureArgs("d2", { instance: "huge" })), "invalid_args");
+    await assert.rejects(call("sandbox.ensure", ensureArgs("d2", { instance: "huge" })), /unknown instance type: huge/);
+    assert.equal(fake.container("d2"), undefined);
+    assert.deepEqual(driver.capacity(), { max: 3, active: 1 });
+    const custom = mk(baseConfig({ instances: [{ name: "tiny", cpus: 0.1, memoryMb: 128, pids: 64 }], defaultInstance: "tiny" }));
+    await call("sandbox.ensure", ensureArgs("d3"), custom);
+    assert.equal(fake.container("d3")!.spec.HostConfig.Memory, 128 * 1024 * 1024);
+    assert.deepEqual(custom.instances, [{ name: "tiny", cpus: 0.1, memoryMb: 128, pids: 64 }]);
+  });
+
   it("uses the gVisor runtime when configured and defaults limits without an instance", async () => {
     const d = mk(baseConfig({ runtime: "runsc" }));
     await call("sandbox.ensure", ensureArgs("gv"), d);
     assert.equal(fake.container("gv")!.spec.HostConfig.Runtime, "runsc");
-    assert.equal(fake.container("gv")!.spec.HostConfig.Memory, 2048 * 1024 * 1024);
+    assert.equal(fake.container("gv")!.spec.HostConfig.Memory, 1024 * 1024 * 1024);
   });
 
   it("validates arguments", async () => {

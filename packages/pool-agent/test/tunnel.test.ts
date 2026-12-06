@@ -12,6 +12,7 @@ import { FakePlatform } from "./fake-platform";
 class MockDriver implements SandboxDriver {
   name = "mock";
   capabilities = ["workspace" as const];
+  instances?: Array<{ name: string; cpus: number; memoryMb: number; pids?: number }>;
   onChange: (() => void) | null = null;
   active = 0;
   calls: Array<{ op: string; args: unknown }> = [];
@@ -118,6 +119,18 @@ describe("tunnel client", () => {
     assert.deepEqual(hello.capabilities, ["workspace"]);
     assert.deepEqual(hello.capacity, { max: 4, active: 0 });
     await platform.until(() => client.connected);
+  });
+
+  it("omits hello.instances when the driver reports none", async () => {
+    await make();
+    assert.equal("instances" in (platform.frames.find((f) => f.t === "hello") as any), false);
+  });
+
+  it("reports the driver's instance types in hello", async () => {
+    driver.instances = [{ name: "basic", cpus: 0.5, memoryMb: 1024, pids: 512 }];
+    await make();
+    const hello = platform.frames.find((f) => f.t === "hello") as any;
+    assert.deepEqual(hello.instances, [{ name: "basic", cpus: 0.5, memoryMb: 1024, pids: 512 }]);
   });
 
   it("dispatches requests to the driver and returns results and typed errors", async () => {

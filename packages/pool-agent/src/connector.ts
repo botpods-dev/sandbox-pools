@@ -236,6 +236,7 @@ export class TunnelClient extends EventEmitter {
           driver: driver.name,
           capabilities: driver.capabilities,
           capacity: driver.capacity(),
+          ...(driver.instances ? { instances: driver.instances } : {}),
         }),
       );
     });

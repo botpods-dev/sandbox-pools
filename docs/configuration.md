@@ -14,29 +14,66 @@ the orchestrator refuse to start.
 | `POOL_BROWSER_IMAGE` | `sandbox-pool-browser:local` | Image browser sandboxes start from. If empty, the pool does not advertise the `browser` capability. |
 | `POOL_BROWSER_SECCOMP` | `/opt/pool/seccomp-browser.json` | Seccomp profile for browser sandboxes (a path inside the pool image), or `unconfined`. The default is Docker's default profile plus the user-namespace syscalls Chromium's sandbox needs. Prefer it over `unconfined`. |
 | `POOL_MAX_SANDBOXES` | `10` | Maximum number of **running** sandboxes (workspace and browser together). Range 1 to 1000. Requests beyond it fail with `pool_capacity`. Raise it only as far as your host's CPU, memory and disk allow. |
-| `POOL_DEFAULT_CPUS` | `1` | CPU limit when the platform does not name an instance size. Range 0.1 to 64. |
-| `POOL_DEFAULT_MEMORY_MB` | `2048` | Memory limit (MiB), no swap, when no instance size is named. Range 128 to 262144. |
-| `POOL_DEFAULT_PIDS` | `1024` | Process limit per sandbox when no instance size is named. Range 32 to 65536. |
+| `POOL_INSTANCE_TYPES` | built-in list | JSON array of the sandbox sizes this pool offers; see [Instance types](#instance-types). |
+| `POOL_DEFAULT_INSTANCE` | `basic` | Size used for workspace sandboxes when the platform names none. Must be in the list. |
+| `POOL_DEFAULT_BROWSER_INSTANCE` | `standard-1` | Size used for browser sandboxes when the platform names none. Must be in the list. |
 | `POOL_TMPFS_MB` | `256` | Size of `/tmp` and `/var/tmp` in each sandbox. It counts against the sandbox's memory. Range 16 to 8192. |
 | `POOL_RUNTIME` | empty | Container runtime for sandboxes. Set `runsc` to run them under gVisor. If Docker does not know the runtime, starting a sandbox fails with `internal`. |
 | `WARM_POOL` | `0` | **Not implemented.** A non-zero value only logs a warning. |
 | `LOG_LEVEL` | `info` | Log verbosity of the orchestrator. Logs are JSON lines and never contain secrets. |
 
-## Instance sizes
+## Instance types
 
-When the platform names an instance size for a sandbox, these limits apply instead of the defaults above:
+You decide which sandbox sizes this pool offers. Set `POOL_INSTANCE_TYPES` to a JSON array on one line (single-quote
+it in `.env`):
 
-| Size | CPUs | Memory | PIDs |
+```
+POOL_INSTANCE_TYPES='[{"name":"small","cpus":0.5,"memoryMb":1024,"pids":512},{"name":"large","cpus":4,"memoryMb":8192}]'
+```
+
+| Field | Rule |
+|---|---|
+| `name` | Required. Lowercase letters, digits, `.`, `_`, `-`; starts with a letter or digit; at most 64 characters. Unique in the list. |
+| `cpus` | Required. Number from 0.01 to 256. Fractions are allowed. |
+| `memoryMb` | Required. Integer MiB from 64 to 1048576. No swap. |
+| `pids` | Optional. Integer from 16 to 1048576. Default 1024. |
+
+The list holds 1 to 32 entries. The orchestrator validates it at startup and refuses to start, with a message naming the
+problem, if it is invalid. `POOL_DEFAULT_INSTANCE` and `POOL_DEFAULT_BROWSER_INSTANCE` must each name an entry of the
+list, otherwise startup fails too.
+
+When `POOL_INSTANCE_TYPES` is unset, the pool offers these sizes (the same ones the BotPods hosted pool offers):
+
+| Name | CPUs | Memory | PIDs |
 |---|---|---|---|
-| `lite` | 0.25 | 256 MiB | 256 |
-| `basic` | 0.5 | 1 GiB | 512 |
+| `lite` | 0.0625 | 256 MiB | 256 |
+| `basic` | 0.25 | 1 GiB | 512 |
 | `standard-1` | 0.5 | 4 GiB | 1024 |
 | `standard-2` | 1 | 6 GiB | 2048 |
 | `standard-3` | 2 | 8 GiB | 2048 |
 | `standard-4` | 4 | 12 GiB | 4096 |
 
-Browser sandboxes default to `standard-1`. Plan your host's total memory against `POOL_MAX_SANDBOXES` times the size you
-expect. The pool enforces per-sandbox limits but does not check that they fit your host.
+If you set your own list and keep the default names, `basic` and `standard-1` must still be in it, or you must change
+`POOL_DEFAULT_INSTANCE` / `POOL_DEFAULT_BROWSER_INSTANCE` to names you defined.
+
+### How the platform uses the list
+
+The pool reports the list to the platform every time it connects. The platform picks the size per sandbox from the
+**Environment preset** the agent uses: an Environment is attached to this pool and names one of its sizes (and
+optionally a browser size). The platform only offers, and only accepts, sizes this pool reported, so a new or changed
+list appears after the pool reconnects (restart the orchestrator after editing `.env`). A pool that never connected
+has not reported a list yet, and Environments cannot be attached to it until it does.
+
+If a request names a size the pool does not have (for example you removed it after an Environment was saved), the
+sandbox fails with `invalid_args` and `unknown instance type: <name>`; the pool never silently falls back to another
+size. When a request names no size, the defaults above apply.
+
+### Capacity planning
+
+`POOL_MAX_SANDBOXES` limits how many sandboxes run at once, whatever their size. The pool enforces per-sandbox limits
+but does not check that they fit your host. Size the host for the worst case: `POOL_MAX_SANDBOXES` times the largest
+memory size you expect to be used (for example 10 sandboxes of a 12 GiB size need 120 GiB), plus `POOL_TMPFS_MB` per
+sandbox, which counts against its memory. Either keep the largest sizes small or lower `POOL_MAX_SANDBOXES`.
 
 ## Variables set by `compose.yaml` (normally leave alone)
 

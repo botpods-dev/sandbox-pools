@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  MAX_CHUNK_BYTES, MAX_TEXT_FRAME_BYTES, POOL_ID_RE, POOL_KEY_ID_RE, REGISTRATION_TOKEN_RE, RUN_GRANT_RE,
+  INSTANCE_NAME_RE, MAX_CHUNK_BYTES, MAX_INSTANCE_TYPES, MAX_TEXT_FRAME_BYTES, POOL_ID_RE, POOL_KEY_ID_RE, REGISTRATION_TOKEN_RE, RUN_GRANT_RE,
   PoolProtocolError, base64Decode, base64Encode, base64urlDecode, base64urlEncode, connectSignaturePayload,
   decodeChunk, encodeChunk, fingerprint, generateSealingKeyPair, generateSigningKeyPair, isCompatibleProtocol,
   newKeyId, newNonce, newPoolId, newRegistrationToken, newRunGrant, open, parseConnectorTextFrame,
@@ -66,6 +66,30 @@ test("chunk rejections", () => {
   throwsCode(() => decodeChunk(rawChunk({ ...ok, seq: 1.5 })), "invalid_args");
   throwsCode(() => decodeChunk(rawChunk({ ...ok, seq: "1" })), "invalid_args");
   throwsCode(() => decodeChunk(rawChunk({ ...ok, stream: "stdin" })), "invalid_args");
+});
+
+test("hello.instances validation", () => {
+  const hello = { t: "hello", protocol: 1, version: "1.0", driver: "docker", capabilities: ["workspace"], capacity: { max: 4, active: 0 } };
+  const parse = (instances: unknown) => parseConnectorTextFrame(JSON.stringify({ ...hello, instances }));
+  assert.equal(parseConnectorTextFrame(JSON.stringify(hello)).t, "hello", "absent is valid");
+  assert.equal(parse([]).t, "hello");
+  assert.equal(parse([{ name: "basic", cpus: 0.5, memoryMb: 1024, pids: 512 }, { name: "a.b_c-1", cpus: 0.01, memoryMb: 64 }]).t, "hello");
+  assert.ok(INSTANCE_NAME_RE.test("standard-1") && !INSTANCE_NAME_RE.test("Basic") && !INSTANCE_NAME_RE.test("-x"));
+  const ok = { name: "basic", cpus: 1, memoryMb: 1024 };
+  const many = Array.from({ length: MAX_INSTANCE_TYPES }, (_, i) => ({ ...ok, name: `i${i}` }));
+  assert.equal(parse(many).t, "hello");
+  for (const bad of [
+    "x", {}, null,
+    [...many, { ...ok, name: "extra" }],
+    [ok, ok],
+    ["basic"],
+    [{ ...ok, name: "Bad" }], [{ ...ok, name: 5 }], [{ ...ok, name: "" }],
+    [{ ...ok, cpus: 0 }], [{ ...ok, cpus: 257 }], [{ ...ok, cpus: "1" }], [{ ...ok, cpus: null }],
+    [{ ...ok, memoryMb: 63 }], [{ ...ok, memoryMb: 1.5 }], [{ ...ok, memoryMb: 1048577 }],
+    [{ ...ok, pids: 15 }], [{ ...ok, pids: 1.5 }], [{ ...ok, pids: 1048577 }],
+  ]) {
+    assert.throws(() => parse(bad), PoolProtocolError, JSON.stringify(bad)?.slice(0, 60));
+  }
 });
 
 test("connector text frames", () => {
