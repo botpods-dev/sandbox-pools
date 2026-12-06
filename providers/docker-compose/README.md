@@ -58,7 +58,8 @@ Set in `.env`; defaults in parentheses. Full reference: [configuration](../../do
 | `POOL_TOKEN` | Registration token, first boot only |
 | `PLATFORM_URL` (`https://platform.botpods.app`) | Platform base URL |
 | `POOL_MAX_SANDBOXES` (`10`) | Running sandboxes; beyond it requests fail with `pool_capacity` |
-| `POOL_DEFAULT_CPUS` / `POOL_DEFAULT_MEMORY_MB` / `POOL_DEFAULT_PIDS` (`1` / `2048` / `1024`) | Limits when no instance size is named |
+| `POOL_INSTANCE_TYPES` (built-in six sizes) | JSON array of the sandbox sizes this pool offers; reported to the platform |
+| `POOL_DEFAULT_INSTANCE` (`basic`) / `POOL_DEFAULT_BROWSER_INSTANCE` (`standard-1`) | Size used when none is named; must be in the list |
 | `POOL_TMPFS_MB` (`256`) | `/tmp` size per sandbox |
 | `POOL_RUNTIME` | `runsc` for gVisor |
 | `POOL_IMAGE`, `POOL_BROWSER_IMAGE` | Image references (empty browser image disables the browser capability) |

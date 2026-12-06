@@ -1,7 +1,9 @@
 /** Frame codec and validation. */
 import { utf8ByteLength, utf8Decode, utf8Encode } from "./encoding";
 import {
+  INSTANCE_NAME_RE,
   MAX_CHUNK_BYTES,
+  MAX_INSTANCE_TYPES,
   MAX_TEXT_FRAME_BYTES,
   POOL_OPS,
   POOL_PROTOCOL_VERSION,
@@ -96,6 +98,21 @@ const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFin
 const isInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
 const isResource = (v: unknown): boolean => v === "workspace" || v === "browser";
 
+function checkInstances(v: unknown): void {
+  if (!Array.isArray(v)) bad("hello.instances must be an array");
+  if (v.length > MAX_INSTANCE_TYPES) bad(`hello.instances has more than ${MAX_INSTANCE_TYPES} entries`);
+  const seen = new Set<string>();
+  for (const e of v) {
+    if (!isObject(e)) bad("hello.instances entry must be an object");
+    if (!isStr(e.name) || !INSTANCE_NAME_RE.test(e.name)) bad("hello.instances name invalid");
+    if (seen.has(e.name)) bad("hello.instances names must be unique");
+    seen.add(e.name);
+    if (!isNum(e.cpus) || e.cpus < 0.01 || e.cpus > 256) bad("hello.instances cpus invalid");
+    if (!isInt(e.memoryMb) || e.memoryMb < 64 || e.memoryMb > 1048576) bad("hello.instances memoryMb invalid");
+    if (e.pids !== undefined && (!isInt(e.pids) || e.pids < 16 || e.pids > 1048576)) bad("hello.instances pids invalid");
+  }
+}
+
 function checkCapacity(v: unknown, what: string): void {
   if (!isObject(v) || !isInt(v.max) || !isInt(v.active)) bad(`${what}.capacity invalid`);
 }
@@ -114,6 +131,7 @@ export function parseConnectorTextFrame(text: string): ConnectorTextFrame {
       if (!isStr(f.driver)) bad("hello.driver must be a string");
       if (!Array.isArray(f.capabilities) || !f.capabilities.every(isResource)) bad("hello.capabilities invalid");
       checkCapacity(f.capacity, "hello");
+      if (f.instances !== undefined) checkInstances(f.instances);
       break;
     case "res":
       if (!isStr(f.id)) bad("res.id must be a string");

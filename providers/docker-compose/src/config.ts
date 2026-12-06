@@ -1,21 +1,66 @@
+import { INSTANCE_NAME_RE, MAX_INSTANCE_TYPES, type PoolInstanceType } from "@botpods-dev/sandbox-pool-protocol";
+import { DriverError } from "@botpods-dev/sandbox-pool-agent";
+
 export const CONNECTOR_VERSION = "0.1.0";
 export const DEFAULT_PLATFORM_URL = "https://platform.botpods.app";
 
-export interface Limits {
-  cpus: number;
-  memoryMb: number;
-  pids: number;
+/** A configured instance size with every limit resolved. */
+export type InstanceLimits = Required<PoolInstanceType>;
+
+export const DEFAULT_PIDS = 1024;
+
+/** Built-in size list used when POOL_INSTANCE_TYPES is unset. */
+export const DEFAULT_INSTANCE_TYPES: InstanceLimits[] = [
+  { name: "lite", cpus: 0.0625, memoryMb: 256, pids: 256 },
+  { name: "basic", cpus: 0.25, memoryMb: 1024, pids: 512 },
+  { name: "standard-1", cpus: 0.5, memoryMb: 4096, pids: 1024 },
+  { name: "standard-2", cpus: 1, memoryMb: 6144, pids: 2048 },
+  { name: "standard-3", cpus: 2, memoryMb: 8192, pids: 2048 },
+  { name: "standard-4", cpus: 4, memoryMb: 12288, pids: 4096 },
+];
+
+export const DEFAULT_INSTANCE_NAME = "basic";
+export const DEFAULT_BROWSER_INSTANCE_NAME = "standard-1";
+
+/** Parse and validate POOL_INSTANCE_TYPES (JSON array). Throws a descriptive Error. */
+export function parseInstanceTypes(raw: string | undefined): InstanceLimits[] {
+  if (raw === undefined || raw.trim() === "") return DEFAULT_INSTANCE_TYPES.map((i) => ({ ...i }));
+  const fail = (m: string): never => {
+    throw new Error(`POOL_INSTANCE_TYPES invalid: ${m}`);
+  };
+  let v: unknown;
+  try {
+    v = JSON.parse(raw);
+  } catch {
+    return fail("not valid JSON (expected an array like [{\"name\":\"basic\",\"cpus\":0.5,\"memoryMb\":1024}])");
+  }
+  if (!Array.isArray(v)) return fail("must be a JSON array");
+  if (v.length < 1 || v.length > MAX_INSTANCE_TYPES) return fail(`must have 1 to ${MAX_INSTANCE_TYPES} entries`);
+  const seen = new Set<string>();
+  return v.map((e, i) => {
+    if (typeof e !== "object" || e === null || Array.isArray(e)) return fail(`entry ${i} must be an object`);
+    const o = e as Record<string, unknown>;
+    const name = o.name;
+    if (typeof name !== "string" || !INSTANCE_NAME_RE.test(name)) return fail(`entry ${i}: name must match ${INSTANCE_NAME_RE}`);
+    if (seen.has(name)) return fail(`duplicate name "${name}"`);
+    seen.add(name);
+    const cpus = o.cpus;
+    if (typeof cpus !== "number" || !Number.isFinite(cpus) || cpus < 0.01 || cpus > 256) return fail(`"${name}": cpus must be a number between 0.01 and 256`);
+    const mem = o.memoryMb;
+    if (typeof mem !== "number" || !Number.isInteger(mem) || mem < 64 || mem > 1048576) return fail(`"${name}": memoryMb must be an integer between 64 and 1048576`);
+    const pids = o.pids === undefined ? DEFAULT_PIDS : o.pids;
+    if (typeof pids !== "number" || !Number.isInteger(pids) || pids < 16 || pids > 1048576) return fail(`"${name}": pids must be an integer between 16 and 1048576`);
+    return { name, cpus, memoryMb: mem, pids };
+  });
 }
 
-/** Resource presets for the `instance` names the platform can send in `sandbox.ensure`. */
-export const INSTANCE_PRESETS: Record<string, Limits> = {
-  lite: { cpus: 0.25, memoryMb: 256, pids: 256 },
-  basic: { cpus: 0.5, memoryMb: 1024, pids: 512 },
-  "standard-1": { cpus: 0.5, memoryMb: 4096, pids: 1024 },
-  "standard-2": { cpus: 1, memoryMb: 6144, pids: 2048 },
-  "standard-3": { cpus: 2, memoryMb: 8192, pids: 2048 },
-  "standard-4": { cpus: 4, memoryMb: 12288, pids: 4096 },
-};
+/** Limits for an `instance` arg: a known name, or the given default name when omitted; unknown fails `invalid_args`. */
+export function resolveInstance(cfg: Pick<DriverConfig, "instances">, instance: string | undefined, defaultName: string): InstanceLimits {
+  const name = instance ?? defaultName;
+  const found = cfg.instances.find((i) => i.name === name);
+  if (!found) throw new DriverError("invalid_args", `unknown instance type: ${name}`);
+  return found;
+}
 
 export interface DriverConfig {
   poolId: string;
@@ -29,7 +74,12 @@ export interface DriverConfig {
   runtime?: string;
   /** Proxy URL as seen from inside a sandbox. */
   proxyUrl: string;
-  defaults: Limits;
+  /** Sizes this pool offers (POOL_INSTANCE_TYPES); reported to the platform in `hello`. */
+  instances: InstanceLimits[];
+  /** Instance used for workspaces when `sandbox.ensure.instance` is omitted. */
+  defaultInstance: string;
+  /** Instance used for browsers when `sandbox.ensure.instance` is omitted. */
+  defaultBrowserInstance: string;
   tmpfsMb: number;
   /** Seconds to wait for a graceful stop. */
   stopTimeoutSeconds: number;
@@ -69,6 +119,14 @@ export interface OrchestratorConfig {
 export function loadOrchestratorConfig(env: NodeJS.ProcessEnv = process.env): OrchestratorConfig {
   const image = env.POOL_IMAGE;
   if (!image) throw new Error("POOL_IMAGE is required (the compose bundle sets it)");
+  const instances = parseInstanceTypes(env.POOL_INSTANCE_TYPES);
+  const defaultInstance = env.POOL_DEFAULT_INSTANCE || DEFAULT_INSTANCE_NAME;
+  const defaultBrowserInstance = env.POOL_DEFAULT_BROWSER_INSTANCE || DEFAULT_BROWSER_INSTANCE_NAME;
+  for (const [v, name] of [["POOL_DEFAULT_INSTANCE", defaultInstance], ["POOL_DEFAULT_BROWSER_INSTANCE", defaultBrowserInstance]] as const) {
+    if (!instances.some((i) => i.name === name)) {
+      throw new Error(`${v} is "${name}", which is not in the instance list (${instances.map((i) => i.name).join(", ")})`);
+    }
+  }
   return {
     platformUrl: env.PLATFORM_URL || DEFAULT_PLATFORM_URL,
     token: env.POOL_TOKEN || undefined,
@@ -86,11 +144,9 @@ export function loadOrchestratorConfig(env: NodeJS.ProcessEnv = process.env): Or
       maxSandboxes: int(env, "POOL_MAX_SANDBOXES", 10, 1, 1000),
       runtime: env.POOL_RUNTIME ? env.POOL_RUNTIME : undefined,
       proxyUrl: env.SANDBOX_PROXY_URL || "http://egress-sandbox:3128",
-      defaults: {
-        cpus: int(env, "POOL_DEFAULT_CPUS", 1, 0.1, 64),
-        memoryMb: int(env, "POOL_DEFAULT_MEMORY_MB", 2048, 128, 262144),
-        pids: int(env, "POOL_DEFAULT_PIDS", 1024, 32, 65536),
-      },
+      instances,
+      defaultInstance,
+      defaultBrowserInstance,
       tmpfsMb: int(env, "POOL_TMPFS_MB", 256, 16, 8192),
       stopTimeoutSeconds: 10,
     },

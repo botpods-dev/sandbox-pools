@@ -90,7 +90,7 @@ Sandboxes (workspace and browser) are created with:
 
 - `cap_drop: ALL` and nothing added back, `no-new-privileges`, a read-only root filesystem with small tmpfs mounts for
   `/tmp`, `/var/tmp` and `/run`, and `init: true`.
-- CPU, memory (no swap) and PID limits, from the instance size or the defaults in [configuration.md](configuration.md).
+- CPU, memory (no swap) and PID limits, from the instance type (or the pool default instance) in [configuration.md](configuration.md#instance-types).
 - Attachment to the internal `sandbox` network only (no default route). The proxy variables are a convenience; the network
   is what enforces egress, so a process that ignores them has no route.
 - Commands run as the requested user, `1000:1000` by default, through Docker exec.

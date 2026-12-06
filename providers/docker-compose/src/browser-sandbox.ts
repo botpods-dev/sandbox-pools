@@ -28,7 +28,7 @@ import { DriverError, type OpOutput } from "@botpods-dev/sandbox-pool-agent";
 import { FenceTable } from "@botpods-dev/sandbox-pool-agent";
 import type { Logger } from "@botpods-dev/sandbox-pool-agent";
 import { KeyedLock, errMessage } from "@botpods-dev/sandbox-pool-agent";
-import { INSTANCE_PRESETS, type DriverConfig, type Limits } from "./config";
+import { resolveInstance, type DriverConfig, type InstanceLimits } from "./config";
 import type { ContainerInfo, ContainerListItem, ContainerSpec, DockerClient } from "./docker-api";
 
 export const BROWSER_USER = "1000:1000";
@@ -36,7 +36,6 @@ export const BROWSER_PROFILE_DIR = "/profile";
 export const BROWSER_TABS_FILE = "/profile/.pool-tabs.json";
 export const BROWSER_SERVICE_PATH = "/v1";
 /** Size class of a browser sandbox when the platform names none. */
-const DEFAULT_BROWSER_INSTANCE = "standard-1";
 const MAX_TABS = 20;
 const MAX_TAB_URL = 2048;
 const FREEZE_TIMEOUT_MS = 20_000;
@@ -105,9 +104,8 @@ export class BrowserSandboxes {
 
   // ---------- spec ----------
 
-  private limitsFor(instance?: string): Limits {
-    const preset = INSTANCE_PRESETS[instance ?? DEFAULT_BROWSER_INSTANCE];
-    return preset ?? INSTANCE_PRESETS[DEFAULT_BROWSER_INSTANCE]!;
+  private limitsFor(instance?: string): InstanceLimits {
+    return resolveInstance(this.h.cfg, instance, this.h.cfg.defaultBrowserInstance);
   }
 
   /** Exact container spec for a browser sandbox (exported through the driver for tests and docs). */
@@ -216,6 +214,8 @@ export class BrowserSandboxes {
     if (!Number.isInteger(a.inactivityMs) || a.inactivityMs < limits.min || a.inactivityMs > limits.max) {
       invalid(`inactivityMs must be an integer between ${limits.min} and ${limits.max}`);
     }
+    this.limitsFor(a.instance); // unknown instance fails before anything is created
+    this.limitsFor(a.instance); // unknown instance fails before anything is created
     const { docker } = this.h;
     return this.h.lock.run(browserSlot(a.key), async () => {
       const t0 = this.h.now();

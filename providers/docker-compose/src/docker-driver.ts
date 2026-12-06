@@ -13,6 +13,7 @@ import {
   RESOURCE_KEY_RE,
   type PoolCapability,
   type PoolCapacity,
+  type PoolInstanceType,
   type PoolOp,
   type PoolOpArgs,
   type PoolOpResult,
@@ -22,7 +23,7 @@ import { DriverError, type OpContext, type OpOutput, type SandboxDriver } from "
 import { FenceTable, type Attachment } from "@botpods-dev/sandbox-pool-agent";
 import { silentLogger, type Logger } from "@botpods-dev/sandbox-pool-agent";
 import { KeyedLock, errMessage } from "@botpods-dev/sandbox-pool-agent";
-import { INSTANCE_PRESETS, type DriverConfig, type Limits } from "./config";
+import { resolveInstance, type DriverConfig, type InstanceLimits } from "./config";
 import { BrowserSandboxes } from "./browser-sandbox";
 import { DockerClient, DockerError, demuxDocker, type ContainerInfo, type ContainerSpec, type ExecSpec } from "./docker-api";
 
@@ -97,6 +98,8 @@ export class DockerDriver implements SandboxDriver {
   readonly name = "docker-compose";
   /** `browser` only when the pool is configured with a browser image (POOL_BROWSER_IMAGE). */
   readonly capabilities: PoolCapability[];
+  /** The configured size list (POOL_INSTANCE_TYPES), reported in `hello.instances`. */
+  readonly instances: PoolInstanceType[];
   onChange: (() => void) | null = null;
 
   private docker: DockerClient;
@@ -123,6 +126,7 @@ export class DockerDriver implements SandboxDriver {
     this.log = deps.log ?? silentLogger;
     this.now = deps.now ?? Date.now;
     this.capabilities = this.cfg.browserImage ? ["workspace", "browser"] : ["workspace"];
+    this.instances = this.cfg.instances.map((i) => ({ ...i }));
     this.browsers = new BrowserSandboxes({
       docker: this.docker,
       cfg: this.cfg,
@@ -232,14 +236,8 @@ export class DockerDriver implements SandboxDriver {
     if (!this.running.has(key)) throw new DriverError("sandbox_not_found", `no running sandbox ${key}`);
   }
 
-  private limitsFor(instance?: string): Limits {
-    if (instance === undefined) return this.cfg.defaults;
-    const preset = INSTANCE_PRESETS[instance];
-    if (!preset) {
-      this.log.warn("unknown instance type, using defaults", { instance });
-      return this.cfg.defaults;
-    }
-    return preset;
+  private limitsFor(instance?: string): InstanceLimits {
+    return resolveInstance(this.cfg, instance, this.cfg.defaultInstance);
   }
 
   private labels(a: PoolOpArgs["sandbox.ensure"]): Record<string, string> {
@@ -385,6 +383,8 @@ export class DockerDriver implements SandboxDriver {
     if (!Number.isInteger(a.inactivityMs) || a.inactivityMs < MIN_INACTIVITY_MS || a.inactivityMs > MAX_INACTIVITY_MS) {
       invalid(`inactivityMs must be an integer between ${MIN_INACTIVITY_MS} and ${MAX_INACTIVITY_MS}`);
     }
+    this.limitsFor(a.instance); // unknown instance fails before anything is created
+    this.limitsFor(a.instance); // unknown instance fails before anything is created
     return this.lock.run(a.key, async () => {
       const t0 = this.now();
       const cn = containerName(a.key);
