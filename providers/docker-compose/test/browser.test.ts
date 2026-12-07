@@ -126,6 +126,12 @@ describe("docker driver: browser sandboxes", () => {
     assert.deepEqual(mk(baseConfig({ browserImage: undefined })).capabilities, ["workspace"]);
   });
 
+  it("does not advertise mcp and rejects an mcp ensure", async () => {
+    assert.equal((driver.capabilities as string[]).includes("mcp"), false);
+    const launch = { command: "npx", args: [], env: {} };
+    await fail(call("sandbox.ensure", ensureArgs("m1", { resource: "mcp", launch }), driver), "invalid_args");
+  });
+
   it("without a browser image a browser ensure is invalid_args", async () => {
     const d = mk(baseConfig({ browserImage: undefined }));
     await d.start();

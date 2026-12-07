@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  INSTANCE_NAME_RE, MAX_CHUNK_BYTES, MAX_INSTANCE_TYPES, MAX_TEXT_FRAME_BYTES, POOL_ID_RE, POOL_KEY_ID_RE, REGISTRATION_TOKEN_RE, RUN_GRANT_RE,
+  INSTANCE_NAME_RE, MAX_CHUNK_BYTES, MAX_INSTANCE_TYPES, MAX_TEXT_FRAME_BYTES, MCP_ENV_PLACEHOLDER_RE, MCP_LAUNCH_MAX_ARGS,
+  MCP_LAUNCH_MAX_ENV, validateMcpLaunch, POOL_ID_RE, POOL_KEY_ID_RE, REGISTRATION_TOKEN_RE, RUN_GRANT_RE,
   PoolProtocolError, base64Decode, base64Encode, base64urlDecode, base64urlEncode, connectSignaturePayload,
   decodeChunk, encodeChunk, fingerprint, generateSealingKeyPair, generateSigningKeyPair, isCompatibleProtocol,
   newKeyId, newNonce, newPoolId, newRegistrationToken, newRunGrant, open, parseConnectorTextFrame,
@@ -103,7 +104,8 @@ test("connector text frames", () => {
   for (const t of [
     "not json", "[]", "null", '{"t":5}', '{"t":"bogus"}', '{"t":"welcome"}',
     JSON.stringify({ ...hello, protocol: "1" }),
-    JSON.stringify({ ...hello, capabilities: ["gpu"] }),
+    JSON.stringify({ ...hello, capabilities: [5] }),
+    JSON.stringify({ ...hello, capabilities: "workspace" }),
     JSON.stringify({ ...hello, capacity: { max: 1 } }),
     '{"t":"res","id":1,"ok":true,"result":{}}',
     '{"t":"res","id":"a","ok":true}',
@@ -112,8 +114,46 @@ test("connector text frames", () => {
     '{"t":"credit","id":"a","bytes":-1}',
     '{"t":"credit","id":"a","bytes":"1"}',
     '{"t":"end"}',
-    '{"t":"status","capacity":{"max":1,"active":1},"sandboxes":[{"resource":"x","key":"k","running":true}]}',
+    '{"t":"status","capacity":{"max":1,"active":1},"sandboxes":[{"resource":5,"key":"k","running":true}]}',
+    '{"t":"status","capacity":{"max":1,"active":1},"sandboxes":[{"resource":"x","key":"k"}]}',
+    '{"t":"status","capacity":{"max":1,"active":1},"sandboxes":"x"}',
   ]) throwsCode(() => parseConnectorTextFrame(t), "invalid_args");
+});
+
+test("forward compatibility: unknown capabilities and sandbox resources are ignored", () => {
+  const hello = { t: "hello", protocol: 1, version: "1.0", driver: "docker", capacity: { max: 4, active: 0 } };
+  const h = parseConnectorTextFrame(JSON.stringify({ ...hello, capabilities: ["workspace", "future-thing"] }));
+  assert.deepEqual(h.t === "hello" && h.capabilities, ["workspace"]);
+  const h2 = parseConnectorTextFrame(JSON.stringify({ ...hello, capabilities: ["workspace", "browser", "mcp"] }));
+  assert.deepEqual(h2.t === "hello" && h2.capabilities, ["workspace", "browser", "mcp"]);
+  const s = parseConnectorTextFrame(JSON.stringify({
+    t: "status", capacity: { max: 2, active: 2 },
+    sandboxes: [
+      { resource: "workspace", key: "a", running: true },
+      { resource: "future-thing", key: "b", running: true },
+      { resource: "browser", key: "c", running: false },
+    ],
+  }));
+  assert.deepEqual(s.t === "status" && s.sandboxes.map((x) => x.key), ["a", "c"]);
+});
+
+test("validateMcpLaunch", () => {
+  const ph = "ph_" + "a".repeat(32);
+  const ok = { command: "npx", args: ["-y", "server"], env: { API_KEY: ph, _X1: ph } };
+  assert.deepEqual(validateMcpLaunch(ok), ok);
+  assert.deepEqual(validateMcpLaunch({ command: "x", args: [], env: {} }), { command: "x", args: [], env: {} });
+  assert.equal(MCP_ENV_PLACEHOLDER_RE.test(ph), true);
+  const many = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`K${i}`, ph]));
+  assert.equal(Object.keys(validateMcpLaunch({ ...ok, env: many(MCP_LAUNCH_MAX_ENV) }).env).length, MCP_LAUNCH_MAX_ENV);
+  validateMcpLaunch({ ...ok, args: Array(MCP_LAUNCH_MAX_ARGS).fill("a".repeat(4096)) });
+  for (const bad of [
+    undefined, null, "x", [], {},
+    { ...ok, command: "" }, { ...ok, command: 5 }, { ...ok, command: "a".repeat(513) },
+    { ...ok, args: "x" }, { ...ok, args: [1] }, { ...ok, args: Array(MCP_LAUNCH_MAX_ARGS + 1).fill("a") }, { ...ok, args: ["a".repeat(4097)] },
+    { ...ok, env: undefined }, { ...ok, env: [] }, { ...ok, env: many(MCP_LAUNCH_MAX_ENV + 1) },
+    { ...ok, env: { lower: ph } }, { ...ok, env: { "1A": ph } }, { ...ok, env: { ["A".repeat(65)]: ph } },
+    { ...ok, env: { API_KEY: "real-secret" } }, { ...ok, env: { API_KEY: "ph_" + "A".repeat(32) } }, { ...ok, env: { API_KEY: 1 } },
+  ]) throwsCode(() => validateMcpLaunch(bad), "invalid_args");
 });
 
 test("platform text frames", () => {

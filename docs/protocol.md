@@ -30,9 +30,21 @@ the platform sends its own in `welcome`.
 | Binary values | base64url, no padding (keys, signatures, nonces) |
 | `port.fetch.body`, `files.write.base64` | standard base64 |
 
-Resources are `workspace` and `browser`. A pool advertises the capabilities it supports in `hello`; the platform only
-sends browser operations to a pool that advertises `browser`. Persistence is `none` (destroyed when idle) or
-`pool-volume` (stopped when idle, volume kept).
+Resources are `workspace` and `browser`, plus the reserved `mcp` (below). A pool advertises the capabilities it supports in
+`hello`; the platform only sends browser operations to a pool that advertises `browser`. Persistence is `none` (destroyed
+when idle) or `pool-volume` (stopped when idle, volume kept).
+
+**Forward compatibility.** Receivers ignore what they do not know: capability strings in `hello.capabilities` and
+`status.sandboxes` entries whose `resource` is not a resource they know are dropped instead of failing the frame, so a
+peer can introduce a new resource without breaking older peers. Malformed values (a non-string capability, a sandbox entry
+missing `key`) are still rejected. A request naming an unknown resource is still rejected by the operation handler.
+
+**`mcp` (reserved).** A disposable container that runs one stdio MCP server behind an HTTP adapter listening on port
+`8080` at path `/mcp` (`POOL_MCP_SERVICE_PORT`, `POOL_MCP_SERVICE_PATH`). A pool advertises `mcp` only when it implements
+it. `sandbox.ensure` with `resource: "mcp"` requires `launch: {command, args, env}` (rejected for other resources):
+`command` is 1-512 characters, `args` has at most 64 strings of at most 4096 characters, and `env` has at most 20 entries
+whose names match `^[A-Z_][A-Z0-9_]{0,63}$` and whose values are opaque placeholders matching `^ph_[a-f0-9]{32}$`. The pool
+never receives secret values for this resource. `validateMcpLaunch` implements these checks.
 
 ## Enrollment and connection
 
@@ -113,7 +125,7 @@ The limits actually in force are in `welcome.limits`.
 
 | Op | Args | Result |
 |---|---|---|
-| `sandbox.ensure` | `{resource, key, persistence, inactivityMs, instance?}` | `{restored:"fresh"\|"warm"\|"volume", startMs, readyMs}` |
+| `sandbox.ensure` | `{resource, key, persistence, inactivityMs, instance?, launch?}` | `{restored:"fresh"\|"warm"\|"volume", startMs, readyMs}` |
 | `sandbox.attach` | `{resource, key, sessionId, epoch}` | `{}` |
 | `sandbox.detach` | `{resource, key, sessionId, epoch}` | `{detached, stale, killed}` |
 | `sandbox.stop` | `{resource, key}` | `{stopped}` |

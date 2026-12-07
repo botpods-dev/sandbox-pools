@@ -36,7 +36,15 @@ export const CONNECT_SIGNATURE_CONTEXT = "sbp-connect-v1";
 export const REQUEST_SIGNATURE_CONTEXT = "sbp-req-v1";
 export const SEAL_INFO = "sbp-seal-v1";
 
-export type PoolResource = "workspace" | "browser";
+/** Port and path of the HTTP adapter inside an `mcp` sandbox (a stdio MCP server behind a streamable-HTTP endpoint). */
+export const POOL_MCP_SERVICE_PORT = 8080;
+export const POOL_MCP_SERVICE_PATH = "/mcp";
+/** Env values in an `mcp` launch spec are opaque placeholders; the pool never receives the secret values. */
+export const MCP_ENV_PLACEHOLDER_RE = /^ph_[a-f0-9]{32}$/;
+export const MCP_LAUNCH_MAX_ENV = 20;
+export const MCP_LAUNCH_MAX_ARGS = 64;
+
+export type PoolResource = "workspace" | "browser" | "mcp";
 export type PoolCapability = PoolResource;
 export type PoolPersistence = "none" | "pool-volume";
 export type PoolKeyRole = "orchestrator" | "egress";
@@ -157,6 +165,13 @@ export type PlatformTextFrame = WelcomeFrame | RequestFrame | EndFrame | CreditF
 
 // ---------- Operations ----------
 
+/** Launch description for an `mcp` sandbox. */
+export interface McpLaunchSpec {
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+}
+
 export interface PoolOpArgs {
   "sandbox.ensure": {
     resource: PoolResource;
@@ -164,6 +179,12 @@ export interface PoolOpArgs {
     persistence: PoolPersistence;
     inactivityMs: number;
     instance?: string;
+    /**
+     * How to start the stdio MCP server. Required when `resource` is "mcp", rejected for other resources. Env values
+     * must be opaque placeholders matching `MCP_ENV_PLACEHOLDER_RE` (the pool never receives secret values for this
+     * resource).
+     */
+    launch?: McpLaunchSpec;
   };
   "sandbox.attach": { resource: PoolResource; key: string; sessionId: string; epoch: number };
   "sandbox.detach": { resource: PoolResource; key: string; sessionId: string; epoch: number };
