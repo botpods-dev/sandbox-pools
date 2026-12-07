@@ -5,10 +5,14 @@ import {
   MAX_CHUNK_BYTES,
   MAX_INSTANCE_TYPES,
   MAX_TEXT_FRAME_BYTES,
+  MCP_ENV_PLACEHOLDER_RE,
+  MCP_LAUNCH_MAX_ARGS,
+  MCP_LAUNCH_MAX_ENV,
   POOL_OPS,
   POOL_PROTOCOL_VERSION,
   type ChunkHeader,
   type ConnectorTextFrame,
+  type McpLaunchSpec,
   type PlatformTextFrame,
   type PoolErrorCode,
 } from "./protocol";
@@ -96,7 +100,27 @@ function parseJsonFrame(text: string): Record<string, any> {
 const isStr = (v: unknown): v is string => typeof v === "string";
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const isInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
-const isResource = (v: unknown): boolean => v === "workspace" || v === "browser";
+/** A resource this version of the protocol knows. Receivers ignore (rather than reject) other strings in hello/status. */
+const isResource = (v: unknown): boolean => v === "workspace" || v === "browser" || v === "mcp";
+
+const ENV_NAME_RE = /^[A-Z_][A-Z0-9_]{0,63}$/;
+
+/** Validate the `launch` arg of `sandbox.ensure` for an `mcp` resource. Throws `PoolProtocolError("invalid_args")`. */
+export function validateMcpLaunch(x: unknown): McpLaunchSpec {
+  if (!isObject(x)) return bad("launch must be an object");
+  if (!isStr(x.command) || x.command.length === 0 || x.command.length > 512) bad("launch.command must be a non-empty string of at most 512 characters");
+  if (!Array.isArray(x.args) || x.args.length > MCP_LAUNCH_MAX_ARGS) bad(`launch.args must be an array of at most ${MCP_LAUNCH_MAX_ARGS} strings`);
+  for (const a of x.args) if (!isStr(a) || a.length > 4096) bad("launch.args entries must be strings of at most 4096 characters");
+  if (!isObject(x.env)) return bad("launch.env must be an object");
+  const keys = Object.keys(x.env);
+  if (keys.length > MCP_LAUNCH_MAX_ENV) bad(`launch.env has more than ${MCP_LAUNCH_MAX_ENV} entries`);
+  for (const k of keys) {
+    if (!ENV_NAME_RE.test(k)) bad("launch.env name invalid");
+    const v = x.env[k];
+    if (!isStr(v) || !MCP_ENV_PLACEHOLDER_RE.test(v)) bad("launch.env values must be opaque placeholders");
+  }
+  return { command: x.command, args: [...x.args], env: { ...x.env } };
+}
 
 function checkInstances(v: unknown): void {
   if (!Array.isArray(v)) bad("hello.instances must be an array");
@@ -129,7 +153,9 @@ export function parseConnectorTextFrame(text: string): ConnectorTextFrame {
       if (!isInt(f.protocol)) bad("hello.protocol must be an integer");
       if (!isStr(f.version)) bad("hello.version must be a string");
       if (!isStr(f.driver)) bad("hello.driver must be a string");
-      if (!Array.isArray(f.capabilities) || !f.capabilities.every(isResource)) bad("hello.capabilities invalid");
+      if (!Array.isArray(f.capabilities) || !f.capabilities.every(isStr)) bad("hello.capabilities invalid");
+      // forward compatibility: capabilities this version does not know are dropped
+      f.capabilities = f.capabilities.filter(isResource);
       checkCapacity(f.capacity, "hello");
       if (f.instances !== undefined) checkInstances(f.instances);
       break;
@@ -149,9 +175,11 @@ export function parseConnectorTextFrame(text: string): ConnectorTextFrame {
       break;
     case "status":
       checkCapacity(f.capacity, "status");
-      if (!Array.isArray(f.sandboxes) || !f.sandboxes.every((s: any) => isObject(s) && isResource(s.resource) && isStr(s.key) && typeof s.running === "boolean")) {
+      if (!Array.isArray(f.sandboxes) || !f.sandboxes.every((s: any) => isObject(s) && isStr(s.resource) && isStr(s.key) && typeof s.running === "boolean")) {
         bad("status.sandboxes invalid");
       }
+      // forward compatibility: entries for resources this version does not know are skipped
+      f.sandboxes = f.sandboxes.filter((s: any) => isResource(s.resource));
       break;
     default:
       bad(`unknown connector frame type: ${f.t.slice(0, 32)}`);
