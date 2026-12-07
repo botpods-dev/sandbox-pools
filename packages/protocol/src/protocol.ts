@@ -42,7 +42,7 @@ export const POOL_MCP_SERVICE_PATH = "/mcp";
 /** Env values in an `mcp` launch spec are opaque placeholders; the pool never receives the secret values. */
 export const MCP_ENV_PLACEHOLDER_RE = /^ph_[a-f0-9]{32}$/;
 export const MCP_LAUNCH_MAX_ENV = 20;
-export const MCP_LAUNCH_MAX_ARGS = 64;
+export const MCP_LAUNCH_MAX_ARGS = 100;
 
 export type PoolResource = "workspace" | "browser" | "mcp";
 export type PoolCapability = PoolResource;

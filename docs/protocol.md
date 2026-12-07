@@ -42,7 +42,7 @@ missing `key`) are still rejected. A request naming an unknown resource is still
 **`mcp`.** A disposable container that runs one stdio MCP server behind an HTTP adapter listening on port `8080` at path
 `/mcp` (`POOL_MCP_SERVICE_PORT`, `POOL_MCP_SERVICE_PATH`). A pool advertises `mcp` only when it implements it.
 `sandbox.ensure` with `resource: "mcp"` requires `launch: {command, args, env}` (rejected for other resources):
-`command` is 1-512 characters, `args` has at most 64 strings of at most 4096 characters, and `env` has at most 20 entries
+`command` is 1-512 characters, `args` has at most 100 strings of at most 4096 characters, and `env` has at most 20 entries
 whose names match `^[A-Z_][A-Z0-9_]{0,63}$` and whose values are opaque placeholders matching `^ph_[a-f0-9]{32}$`. The pool
 never receives secret values for this resource: the egress swaps placeholders for real values on the way out, exactly as
 for a workspace, using the same snapshot and swap calls (with `resource: "mcp"`). `validateMcpLaunch` implements these
