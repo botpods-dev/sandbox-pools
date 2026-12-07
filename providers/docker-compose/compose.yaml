@@ -116,6 +116,10 @@ services:
       POOL_INSTANCE_TYPES: ${POOL_INSTANCE_TYPES:-}
       POOL_DEFAULT_INSTANCE: ${POOL_DEFAULT_INSTANCE:-basic}
       POOL_DEFAULT_BROWSER_INSTANCE: ${POOL_DEFAULT_BROWSER_INSTANCE:-standard-1}
+      # `off`, `0` or `false` stops this pool from advertising the mcp capability (stdio MCP servers in disposable sandboxes).
+      POOL_MCP: ${POOL_MCP:-on}
+      # Size for mcp sandboxes when the platform names none (empty = POOL_DEFAULT_INSTANCE).
+      POOL_DEFAULT_MCP_INSTANCE: ${POOL_DEFAULT_MCP_INSTANCE:-}
       POOL_TMPFS_MB: ${POOL_TMPFS_MB:-256}
       WARM_POOL: ${WARM_POOL:-0}
       LOG_LEVEL: ${LOG_LEVEL:-info}

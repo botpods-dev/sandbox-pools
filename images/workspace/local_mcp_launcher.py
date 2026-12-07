@@ -1,5 +1,5 @@
 """Private launcher. mcp-proxy owns MCP; aiohttp owns HTTP streaming.
-Only port 8080 is reachable through McpStdio. The raw adapter is loopback-only.
+Only port 8080 is reachable from the platform. The raw adapter is loopback-only.
 The bridge token remains in the root launcher's memory, never child env/argv.
 """
 import asyncio
@@ -11,21 +11,36 @@ import sys
 from aiohttp import web, ClientSession, ClientTimeout
 
 MAX_START = 64 * 1024
+# Proxy settings of the container (set by the pool) are the only environment the launcher passes on besides its own PATH,
+# HOME and LANG: the MCP server must reach the network through the pool egress like every other sandbox process.
+PROXY_VARS = ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "NO_PROXY", "no_proxy")
+
+# Optional per-container launch token, set in the container environment by whoever created the container. It is removed
+# from the environment immediately, so no child process can ever inherit it (child environments are also built explicitly).
+LAUNCH_TOKEN = os.environ.pop("MCP_LAUNCH_TOKEN", None) or None
+
+def proxy_env():
+    return {k: os.environ[k] for k in PROXY_VARS if k in os.environ}
 
 class Launcher:
     def __init__(self, workdir="/workspace"):
         self.workdir = workdir
+        self.launch_token = LAUNCH_TOKEN
         self.token = None
         self.process = None
         self.lock = asyncio.Lock()
         self.http = None
 
     async def start(self, request):
+        # With a launch token, only its holder may start the server; a wrong caller does not consume the single start.
+        if self.launch_token is not None and not hmac.compare_digest(request.headers.get("Authorization", ""), "Bearer " + self.launch_token):
+            raise web.HTTPUnauthorized(text="unauthorized")
         async with self.lock:
             if self.token is not None:
                 raise web.HTTPConflict(text="already started")
             data = await request.json()
-            token = data.get("token")
+            # With a launch token it is also the bridge token; a token in the body is ignored.
+            token = self.launch_token if self.launch_token is not None else data.get("token")
             command, args, env = data.get("command"), data.get("args"), data.get("env")
             if not isinstance(token, str) or len(token) < 32 or not isinstance(command, str) or not isinstance(args, list) or not isinstance(env, dict):
                 raise web.HTTPBadRequest(text="invalid launch configuration")
@@ -43,7 +58,7 @@ class Launcher:
                     stdin=asyncio.subprocess.PIPE,
                     stdout=asyncio.subprocess.DEVNULL,
                     stderr=asyncio.subprocess.DEVNULL,
-                    env={"PATH": "/opt/mcp/bin:/usr/local/bin:/usr/bin:/bin", "HOME": "/workspace", "LANG": "C.UTF-8"},
+                    env={"PATH": "/opt/mcp/bin:/usr/local/bin:/usr/bin:/bin", "HOME": "/workspace", "LANG": "C.UTF-8", **proxy_env()},
                     cwd=self.workdir, **options)
                 self.process.stdin.write(json.dumps({"command": command, "args": args, "env": env, "cwd": self.workdir}).encode())
                 await self.process.stdin.drain()
@@ -85,6 +100,10 @@ class Launcher:
         except (OSError, asyncio.TimeoutError):
             raise web.HTTPBadGateway(text="local MCP transport unavailable")
 
+    async def ready(self, request):
+        # Liveness of the launcher itself (not of the MCP server): the orchestrator polls it before sending /start.
+        return web.json_response({"ready": True})
+
     async def stop(self):
         if self.process is not None and self.process.returncode is None:
             os.killpg(self.process.pid, signal.SIGTERM)
@@ -104,6 +123,7 @@ class Launcher:
     def app(self):
         app = web.Application(client_max_size=MAX_START)
         app.cleanup_ctx.append(self.lifecycle)
+        app.router.add_get("/ready", self.ready)
         app.router.add_post("/start", self.start)
         app.router.add_route("*", "/mcp", self.forward)
         return app
@@ -115,6 +135,7 @@ async def adapter():
     data = json.loads(sys.stdin.buffer.read(MAX_START + 1))
     child_env = {
         "PATH": "/opt/mcp/bin:/usr/local/bin:/usr/bin:/bin", "HOME": data["cwd"], "LANG": "C.UTF-8",
+        **proxy_env(),
         # The interception CA is present only when the pool mounted it.
         **({"NODE_EXTRA_CA_CERTS": "/etc/pool-ca/ca.crt",
             "SSL_CERT_FILE": "/etc/pool-ca/ca.crt",

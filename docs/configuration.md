@@ -13,11 +13,13 @@ the orchestrator refuse to start.
 | `POOL_IMAGE` | `sandbox-pool:local` | Image used for the orchestrator, the egress and workspace sandboxes. Point it at your own registry for multi-host installs. |
 | `POOL_BROWSER_IMAGE` | `sandbox-pool-browser:local` | Image browser sandboxes start from. If empty, the pool does not advertise the `browser` capability. |
 | `POOL_BROWSER_SECCOMP` | `/opt/pool/seccomp-browser.json` | Seccomp profile for browser sandboxes (a path inside the pool image), or `unconfined`. The default is Docker's default profile plus the user-namespace syscalls Chromium's sandbox needs. Prefer it over `unconfined`. |
-| `POOL_MAX_SANDBOXES` | `10` | Maximum number of **running** sandboxes (workspace and browser together). Range 1 to 1000. Requests beyond it fail with `pool_capacity`. Raise it only as far as your host's CPU, memory and disk allow. |
+| `POOL_MAX_SANDBOXES` | `10` | Maximum number of **running** sandboxes (workspace, browser and mcp together). Range 1 to 1000. Requests beyond it fail with `pool_capacity`. Raise it only as far as your host's CPU, memory and disk allow. |
 | `POOL_INSTANCE_TYPES` | built-in list | JSON array of the sandbox sizes this pool offers; see [Instance types](#instance-types). |
 | `POOL_DEFAULT_INSTANCE` | `basic` | Size used for workspace sandboxes when the platform names none. Must be in the list. |
 | `POOL_DEFAULT_BROWSER_INSTANCE` | `standard-1` | Size used for browser sandboxes when the platform names none. Must be in the list. |
-| `POOL_TMPFS_MB` | `256` | Size of `/tmp` and `/var/tmp` in each sandbox. It counts against the sandbox's memory. Range 16 to 8192. |
+| `POOL_MCP` | `on` | Whether the pool advertises the `mcp` capability: disposable sandboxes that each run one stdio MCP server from the pool image (see [security.md](security.md)). `off`, `0` or `false` disable it; the platform then sends no mcp operations to this pool, and an mcp request that arrives anyway fails with `invalid_args`. |
+| `POOL_DEFAULT_MCP_INSTANCE` | `POOL_DEFAULT_INSTANCE` | Size used for mcp sandboxes when the platform names none. Must be in the list. |
+| `POOL_TMPFS_MB` | `256` | Size of `/tmp` and `/var/tmp` in each sandbox. It counts against the sandbox's memory. Range 16 to 8192. mcp sandboxes also get a memory-backed `/workspace` of this size. |
 | `POOL_RUNTIME` | empty | Container runtime for sandboxes. Set `runsc` to run them under gVisor. If Docker does not know the runtime, starting a sandbox fails with `internal`. |
 | `WARM_POOL` | `0` | **Not implemented.** A non-zero value only logs a warning. |
 | `LOG_LEVEL` | `info` | Log verbosity of the orchestrator. Logs are JSON lines and never contain secrets. |
@@ -39,8 +41,8 @@ POOL_INSTANCE_TYPES='[{"name":"small","cpus":0.5,"memoryMb":1024,"pids":512},{"n
 | `pids` | Optional. Integer from 16 to 1048576. Default 1024. |
 
 The list holds 1 to 32 entries. The orchestrator validates it at startup and refuses to start, with a message naming the
-problem, if it is invalid. `POOL_DEFAULT_INSTANCE` and `POOL_DEFAULT_BROWSER_INSTANCE` must each name an entry of the
-list, otherwise startup fails too.
+problem, if it is invalid. `POOL_DEFAULT_INSTANCE`, `POOL_DEFAULT_BROWSER_INSTANCE` and `POOL_DEFAULT_MCP_INSTANCE` must
+each name an entry of the list, otherwise startup fails too.
 
 When `POOL_INSTANCE_TYPES` is unset, the pool offers these sizes (the same ones the BotPods hosted pool offers):
 
@@ -108,10 +110,12 @@ These wire the services together. Change them only if you modify the Compose fil
 | `br-<key>` | One browser profile (mounted at `/profile`). |
 | `sandbox-pool-sandbox`, `-control`, `-docker` (internal), `-outside` | See [security.md](security.md). |
 
-Sandbox containers are named `sbx-ws-<key>` and `sbx-br-<key>` and labelled `sandbox-pool.*`.
+Sandbox containers are named `sbx-ws-<key>`, `sbx-br-<key>` and `sbx-mcp-<key>` and labelled `sandbox-pool.*`. An mcp
+sandbox has no volume.
 
 ## Idle behavior
 
 The platform chooses when a sandbox is considered idle (`inactivityMs`) and its persistence. After the idle period a
 sandbox with persistence `pool-volume` is stopped and its volume is kept; a sandbox with persistence `none` is destroyed
-with its volume. Running processes and port traffic count as activity.
+with its volume. Running processes and port traffic count as activity. An mcp sandbox is always destroyed when idle; a
+request, or a response stream that is still open, counts as activity.

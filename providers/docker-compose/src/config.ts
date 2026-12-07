@@ -92,6 +92,16 @@ export interface DriverConfig {
   browserSeccomp?: string;
   /** Port of the action service inside a browser sandbox (the protocol constant; overridable only by tests). */
   browserServicePort?: number;
+  /** Whether this pool offers `mcp` sandboxes (POOL_MCP; the environment loader defaults to on, an absent value here is off). */
+  mcpEnabled?: boolean;
+  /** Instance used for mcp sandboxes (POOL_DEFAULT_MCP_INSTANCE, default: `defaultInstance`). */
+  defaultMcpInstance?: string;
+  /** Port of the launcher inside an mcp sandbox (the protocol constant; overridable only by tests). */
+  mcpServicePort?: number;
+  /** How long to wait for the launcher of a new mcp sandbox to answer (default 30 s; tests shorten it). */
+  mcpReadyTimeoutMs?: number;
+  /** How long to wait for the MCP server to initialize after the launcher accepted its launch spec (default 75 s). */
+  mcpStartTimeoutMs?: number;
 }
 
 function int(env: NodeJS.ProcessEnv, name: string, def: number, min: number, max: number): number {
@@ -122,7 +132,9 @@ export function loadOrchestratorConfig(env: NodeJS.ProcessEnv = process.env): Or
   const instances = parseInstanceTypes(env.POOL_INSTANCE_TYPES);
   const defaultInstance = env.POOL_DEFAULT_INSTANCE || DEFAULT_INSTANCE_NAME;
   const defaultBrowserInstance = env.POOL_DEFAULT_BROWSER_INSTANCE || DEFAULT_BROWSER_INSTANCE_NAME;
-  for (const [v, name] of [["POOL_DEFAULT_INSTANCE", defaultInstance], ["POOL_DEFAULT_BROWSER_INSTANCE", defaultBrowserInstance]] as const) {
+  const defaultMcpInstance = env.POOL_DEFAULT_MCP_INSTANCE || defaultInstance;
+  const mcpEnabled = !["off", "0", "false"].includes((env.POOL_MCP ?? "").trim().toLowerCase());
+  for (const [v, name] of [["POOL_DEFAULT_INSTANCE", defaultInstance], ["POOL_DEFAULT_BROWSER_INSTANCE", defaultBrowserInstance], ["POOL_DEFAULT_MCP_INSTANCE", defaultMcpInstance]] as const) {
     if (!instances.some((i) => i.name === name)) {
       throw new Error(`${v} is "${name}", which is not in the instance list (${instances.map((i) => i.name).join(", ")})`);
     }
@@ -147,6 +159,8 @@ export function loadOrchestratorConfig(env: NodeJS.ProcessEnv = process.env): Or
       instances,
       defaultInstance,
       defaultBrowserInstance,
+      mcpEnabled,
+      defaultMcpInstance,
       tmpfsMb: int(env, "POOL_TMPFS_MB", 256, 16, 8192),
       stopTimeoutSeconds: 10,
     },

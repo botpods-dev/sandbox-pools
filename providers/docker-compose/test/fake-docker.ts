@@ -282,6 +282,9 @@ export class FakeDocker {
   browser(key: string): FakeContainer | undefined {
     return this.containers.get(`sbx-br-${key}`);
   }
+  mcp(key: string): FakeContainer | undefined {
+    return this.containers.get(`sbx-mcp-${key}`);
+  }
   procsOf(key: string): FakeProc[] {
     return this.container(key)?.procs ?? [];
   }
