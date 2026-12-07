@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Sandbox pool image: ONE image, ROLE=orchestrator|egress|workspace|browser|init (see entrypoint.sh).
+# Sandbox pool image: ONE image, ROLE=orchestrator|egress|workspace|mcp|browser|init (see entrypoint.sh).
 # Build context is the repository root (compose does this for you):
 #   docker build -f providers/docker-compose/Dockerfile -t sandbox-pool:local .
 

@@ -24,7 +24,7 @@ import type { Duplex } from "node:stream";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { handleEgressRequest, type EgressDeps } from "@botpods-dev/sandbox-pool-egress";
-import { BROWSER_CONSUMER, CONSUMER_HEADER, CONTAINER_HEADER, SANDBOX_HEADER, SHARED_WORKSPACE, WORKSPACE_HEADER } from "@botpods-dev/sandbox-pool-egress";
+import { BROWSER_CONSUMER, CONSUMER_HEADER, CONTAINER_HEADER, MCP_CONSUMER, SANDBOX_HEADER, SHARED_WORKSPACE, WORKSPACE_HEADER } from "@botpods-dev/sandbox-pool-egress";
 import { BLOCK_BODY, findPlaceholderTokens, normalizeHost } from "@botpods-dev/sandbox-pool-egress";
 import type { EgressLogEvent } from "@botpods-dev/sandbox-pool-egress";
 import type { SandboxProxyOptions, RegistryEntry, Resolver } from "./egress-proxy";
@@ -185,6 +185,7 @@ export function createEgressInterceptor(opts: EgressInterceptorOptions): EgressI
     h.set(SANDBOX_HEADER, entry.key);
     h.set(CONTAINER_HEADER, entry.key);
     if (entry.resource === "workspace") h.set(WORKSPACE_HEADER, SHARED_WORKSPACE);
+    else if (entry.resource === "mcp") h.set(CONSUMER_HEADER, MCP_CONSUMER);
     else h.set(CONSUMER_HEADER, BROWSER_CONSUMER);
   }
 

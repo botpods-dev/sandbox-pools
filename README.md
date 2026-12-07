@@ -53,7 +53,7 @@ sandboxes (internal network, no route out) ---- HTTP(S) proxy ----> egress ---> 
 | `orchestrator` | Enrolls with the platform, holds the tunnel, creates and runs sandbox containers through Docker. |
 | `egress` | Forward proxy for sandboxes, TLS interception with a local CA, secret placeholder swap, relay for the orchestrator's platform traffic. |
 | `socket-proxy` | Filters the Docker API so the orchestrator only reaches the endpoints it needs. |
-| sandboxes | One container per workspace (and per browser), created on demand on an internal network with no route out except the egress proxy. |
+| sandboxes | One container per workspace (and per browser, and per MCP server), created on demand on an internal network with no route out except the egress proxy. |
 
 Details: [docs/security.md](docs/security.md).
 
@@ -110,7 +110,7 @@ No prebuilt images are published yet. You can build once and push to your own re
 | `packages/pool-agent` | `@botpods-dev/sandbox-pool-agent` | Enrollment and identity, tunnel connector, egress proxy and TLS interception, fencing, the `SandboxDriver` interface, platform client. |
 | `providers/docker-compose` | `@botpods-dev/sandbox-pool-docker-compose` | Orchestrator, Docker driver, Dockerfile, Compose files, seccomp profile, entrypoint, build script. |
 | `images/browser` | | Browser action service used inside the browser sandbox image. |
-| `images/workspace` | | Launcher for local MCP servers inside workspace sandboxes. |
+| `images/workspace` | | Launcher that runs one stdio MCP server as streamable HTTP; it is the main process of an MCP sandbox (`ROLE=mcp` of the pool image) and ships in the pool image. |
 
 ## Development
 

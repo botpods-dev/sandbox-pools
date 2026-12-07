@@ -25,6 +25,7 @@ import { silentLogger, type Logger } from "@botpods-dev/sandbox-pool-agent";
 import { KeyedLock, errMessage } from "@botpods-dev/sandbox-pool-agent";
 import { resolveInstance, type DriverConfig, type InstanceLimits } from "./config";
 import { BrowserSandboxes } from "./browser-sandbox";
+import { McpSandboxes } from "./mcp-sandbox";
 import { DockerClient, DockerError, demuxDocker, type ContainerInfo, type ContainerSpec, type ExecSpec } from "./docker-api";
 
 export const AGENT_USER = "1000:1000";
@@ -40,7 +41,7 @@ const JOB_RETENTION_MS = 15 * 60_000;
 /** Entries pushed to the egress registry (full replace). */
 export interface RegistrySyncEntry {
   ip: string;
-  resource: "workspace" | "browser";
+  resource: "workspace" | "browser" | "mcp";
   key: string;
   sessionId?: string;
   epoch?: number;
@@ -119,13 +120,14 @@ export class DockerDriver implements SandboxDriver {
   private runningJobs = new Map<string, number>();
   private timer: NodeJS.Timeout | null = null;
   private browsers: BrowserSandboxes;
+  private mcps: McpSandboxes;
 
   constructor(private deps: DriverDeps) {
     this.docker = deps.docker;
     this.cfg = deps.config;
     this.log = deps.log ?? silentLogger;
     this.now = deps.now ?? Date.now;
-    this.capabilities = this.cfg.browserImage ? ["workspace", "browser"] : ["workspace"];
+    this.capabilities = ["workspace", ...(this.cfg.browserImage ? (["browser"] as const) : []), ...(this.cfg.mcpEnabled ? (["mcp"] as const) : [])];
     this.instances = this.cfg.instances.map((i) => ({ ...i }));
     this.browsers = new BrowserSandboxes({
       docker: this.docker,
@@ -142,11 +144,28 @@ export class DockerDriver implements SandboxDriver {
         return { stdout: r.stdout, exitCode: r.exitCode };
       },
     });
+    this.mcps = new McpSandboxes({
+      docker: this.docker,
+      cfg: this.cfg,
+      log: this.log.child({ part: "mcp" }),
+      now: () => this.now(),
+      lock: this.lock,
+      reserveSlot: (slot) => this.reserveSlot(slot),
+      releaseSlot: (slot) => void this.reserved.delete(slot),
+      isReserved: (slot) => this.reserved.has(slot),
+      syncRegistry: () => this.syncRegistry(),
+      changed: () => this.onChange?.(),
+    });
   }
 
   /** The exact browser container spec (tests and docs). */
   buildBrowserSpec(a: PoolOpArgs["sandbox.ensure"], token: string): ContainerSpec {
     return this.browsers.buildSpec(a, token);
+  }
+
+  /** The exact mcp container spec for a launch-spec hash and token (tests and docs). */
+  buildMcpSpec(a: PoolOpArgs["sandbox.ensure"], launchHash: string, token: string): ContainerSpec {
+    return this.mcps.buildSpec(a, launchHash, token);
   }
 
   // ---------- SandboxDriver ----------
@@ -166,13 +185,14 @@ export class DockerDriver implements SandboxDriver {
   }
 
   capacity(): PoolCapacity {
-    return { max: this.cfg.maxSandboxes, active: this.running.size + this.browsers.running.size };
+    return { max: this.cfg.maxSandboxes, active: this.running.size + this.browsers.running.size + this.mcps.running.size };
   }
 
   sandboxes(): StatusFrame["sandboxes"] {
     return [
       ...[...this.running].map((key) => ({ resource: "workspace" as const, key, running: true })),
       ...[...this.browsers.running].map((key) => ({ resource: "browser" as const, key, running: true })),
+      ...[...this.mcps.running].map((key) => ({ resource: "mcp" as const, key, running: true })),
     ];
   }
 
@@ -192,14 +212,18 @@ export class DockerDriver implements SandboxDriver {
   }
 
   private async dispatch(op: PoolOp, a: any, ctx: OpContext): Promise<OpOutput> {
-    const browser = a?.resource === "browser";
+    const other: BrowserSandboxes | McpSandboxes | null = a?.resource === "browser" ? this.browsers : a?.resource === "mcp" ? this.mcps : null;
+    // process.* and files.* carry no resource: they address workspaces. A key that only exists as an mcp sandbox is a clear error.
+    if ((op.startsWith("process.") || op.startsWith("files.")) && typeof a?.key === "string" && !this.running.has(a.key) && this.mcps.running.has(a.key)) {
+      invalid("mcp sandboxes do not support processes or files");
+    }
     switch (op) {
-      case "sandbox.ensure": return { result: browser ? await this.browsers.ensure(a, { min: MIN_INACTIVITY_MS, max: MAX_INACTIVITY_MS }) : await this.ensure(a) };
-      case "sandbox.attach": return { result: browser ? await this.browsers.attach(a) : await this.attach(a) };
-      case "sandbox.detach": return { result: browser ? await this.browsers.detach(a) : await this.detach(a) };
-      case "sandbox.stop": return { result: browser ? await this.browsers.stop(a) : await this.stopSandbox(a) };
-      case "sandbox.destroy": return { result: browser ? await this.browsers.destroy(a) : await this.destroy(a) };
-      case "volume.delete": return { result: browser ? await this.browsers.deleteVolume(a) : await this.deleteVolume(a) };
+      case "sandbox.ensure": return { result: other ? await other.ensure(a, { min: MIN_INACTIVITY_MS, max: MAX_INACTIVITY_MS }) : await this.ensure(a) };
+      case "sandbox.attach": return { result: other ? await other.attach(a) : await this.attach(a) };
+      case "sandbox.detach": return { result: other ? await other.detach(a) : await this.detach(a) };
+      case "sandbox.stop": return { result: other ? await other.stop(a) : await this.stopSandbox(a) };
+      case "sandbox.destroy": return { result: other ? await other.destroy(a) : await this.destroy(a) };
+      case "volume.delete": return { result: other ? await other.deleteVolume(a) : await this.deleteVolume(a) };
       case "process.spawn": return { result: await this.spawn(a) };
       case "process.wait": return { result: await this.wait(a, ctx.signal) };
       case "process.kill": return { result: await this.kill(a) };
@@ -208,7 +232,7 @@ export class DockerDriver implements SandboxDriver {
       case "files.list": return { result: await this.listFiles(a) };
       case "files.info": return { result: await this.fileInfo(a) };
       case "files.stream": return this.streamFile(a, ctx.signal);
-      case "port.fetch": return a?.resource === "browser" ? this.browsers.portFetch(a, ctx.signal) : this.portFetch(a, ctx.signal);
+      case "port.fetch": return other ? other.portFetch(a, ctx.signal) : this.portFetch(a, ctx.signal);
       default: return invalid(`unsupported op ${String(op)}`);
     }
   }
@@ -358,7 +382,7 @@ export class DockerDriver implements SandboxDriver {
   private async countStartingSlot(key: string): Promise<void> {
     await this.capLock.run("capacity", async () => {
       if (this.running.has(key) || this.reserved.has(key)) return;
-      if (this.running.size + this.browsers.running.size + this.reserved.size >= this.cfg.maxSandboxes) {
+      if (this.running.size + this.browsers.running.size + this.mcps.running.size + this.reserved.size >= this.cfg.maxSandboxes) {
         throw new DriverError("pool_capacity", `pool is at capacity (${this.cfg.maxSandboxes} sandboxes)`);
       }
       this.reserved.add(key);
@@ -369,7 +393,7 @@ export class DockerDriver implements SandboxDriver {
   private async reserveSlot(slot: string): Promise<void> {
     await this.capLock.run("capacity", async () => {
       if (this.reserved.has(slot)) return;
-      if (this.running.size + this.browsers.running.size + this.reserved.size >= this.cfg.maxSandboxes) {
+      if (this.running.size + this.browsers.running.size + this.mcps.running.size + this.reserved.size >= this.cfg.maxSandboxes) {
         throw new DriverError("pool_capacity", `pool is at capacity (${this.cfg.maxSandboxes} sandboxes)`);
       }
       this.reserved.add(slot);
@@ -379,6 +403,7 @@ export class DockerDriver implements SandboxDriver {
   private async ensure(a: PoolOpArgs["sandbox.ensure"]): Promise<PoolOpResult["sandbox.ensure"]> {
     assertWorkspace(a.resource);
     assertKey(a.key);
+    if (a.launch !== undefined) invalid("launch is only valid for mcp sandboxes");
     if (a.persistence !== "none" && a.persistence !== "pool-volume") invalid("persistence must be none or pool-volume");
     if (!Number.isInteger(a.inactivityMs) || a.inactivityMs < MIN_INACTIVITY_MS || a.inactivityMs > MAX_INACTIVITY_MS) {
       invalid(`inactivityMs must be an integer between ${MIN_INACTIVITY_MS} and ${MAX_INACTIVITY_MS}`);
@@ -790,8 +815,13 @@ export class DockerDriver implements SandboxDriver {
     const items = await this.docker.listContainers([`${L}pool=${this.cfg.poolId}`], true);
     const seen = new Set<string>();
     const seenBrowsers = new Set<string>();
+    const seenMcps = new Set<string>();
     for (const c of items) {
       const key = c.Labels[`${L}key`];
+      if (key && RESOURCE_KEY_RE.test(key) && c.Labels[`${L}resource`] === "mcp") {
+        await this.mcps.reconcileOne(c, key, seenMcps);
+        continue;
+      }
       if (key && RESOURCE_KEY_RE.test(key) && c.Labels[`${L}resource`] === "browser") {
         await this.browsers.reconcileOne(c, key, seenBrowsers);
         continue;
@@ -825,6 +855,7 @@ export class DockerDriver implements SandboxDriver {
     }
     for (const key of [...this.running]) if (!seen.has(key) && !this.reserved.has(key)) this.markRunning(key, false);
     this.browsers.finishReconcile(seenBrowsers, (slot) => this.reserved.has(slot));
+    this.mcps.finishReconcile(seenMcps, (slot) => this.reserved.has(slot));
     await this.syncRegistry();
   }
 
@@ -848,6 +879,7 @@ export class DockerDriver implements SandboxDriver {
       });
     }
     await this.browsers.sweep();
+    await this.mcps.sweep();
   }
 
   private async syncRegistry(): Promise<void> {
@@ -859,6 +891,7 @@ export class DockerDriver implements SandboxDriver {
       entries.push({ ip, resource: "workspace", key, ...(att ? { sessionId: att.sessionId, epoch: att.epoch } : {}) });
     }
     entries.push(...this.browsers.entries());
+    entries.push(...this.mcps.entries());
     entries.sort((a, b) => a.ip.localeCompare(b.ip));
     try {
       await this.deps.registry.sync(entries);

@@ -30,8 +30,8 @@ the platform sends its own in `welcome`.
 | Binary values | base64url, no padding (keys, signatures, nonces) |
 | `port.fetch.body`, `files.write.base64` | standard base64 |
 
-Resources are `workspace` and `browser`, plus the reserved `mcp` (below). A pool advertises the capabilities it supports in
-`hello`; the platform only sends browser operations to a pool that advertises `browser`. Persistence is `none` (destroyed
+Resources are `workspace`, `browser` and `mcp` (below). A pool advertises the capabilities it supports in `hello`; the
+platform only sends browser operations to a pool that advertises `browser` and mcp operations to a pool that advertises `mcp`. Persistence is `none` (destroyed
 when idle) or `pool-volume` (stopped when idle, volume kept).
 
 **Forward compatibility.** Receivers ignore what they do not know: capability strings in `hello.capabilities` and
@@ -39,12 +39,26 @@ when idle) or `pool-volume` (stopped when idle, volume kept).
 peer can introduce a new resource without breaking older peers. Malformed values (a non-string capability, a sandbox entry
 missing `key`) are still rejected. A request naming an unknown resource is still rejected by the operation handler.
 
-**`mcp` (reserved).** A disposable container that runs one stdio MCP server behind an HTTP adapter listening on port
-`8080` at path `/mcp` (`POOL_MCP_SERVICE_PORT`, `POOL_MCP_SERVICE_PATH`). A pool advertises `mcp` only when it implements
-it. `sandbox.ensure` with `resource: "mcp"` requires `launch: {command, args, env}` (rejected for other resources):
-`command` is 1-512 characters, `args` has at most 64 strings of at most 4096 characters, and `env` has at most 20 entries
+**`mcp`.** A disposable container that runs one stdio MCP server behind an HTTP adapter listening on port `8080` at path
+`/mcp` (`POOL_MCP_SERVICE_PORT`, `POOL_MCP_SERVICE_PATH`). A pool advertises `mcp` only when it implements it.
+`sandbox.ensure` with `resource: "mcp"` requires `launch: {command, args, env}` (rejected for other resources):
+`command` is 1-512 characters, `args` has at most 100 strings of at most 4096 characters, and `env` has at most 20 entries
 whose names match `^[A-Z_][A-Z0-9_]{0,63}$` and whose values are opaque placeholders matching `^ph_[a-f0-9]{32}$`. The pool
-never receives secret values for this resource. `validateMcpLaunch` implements these checks.
+never receives secret values for this resource: the egress swaps placeholders for real values on the way out, exactly as
+for a workspace, using the same snapshot and swap calls (with `resource: "mcp"`). `validateMcpLaunch` implements these
+checks. The operations behave as follows:
+
+- `sandbox.ensure` needs `persistence: "none"` (`pool-volume` is `invalid_args`: there is nothing to keep). It is
+  idempotent per key: if a running sandbox was started with the same launch spec the answer is `restored: "warm"`; a
+  different spec replaces the sandbox (`"fresh"`). A sandbox that cannot start the server is removed and the call fails.
+- `port.fetch` with `resource: "mcp"` relays only `POST`, `GET` and `DELETE` to port `8080`, path `/mcp` (optionally with a
+  query string). The pool adds the adapter credential itself and overwrites any `Authorization` the caller sent; the
+  response is streamed, so server-sent events are not buffered. Each request, and a response that is still open, counts as
+  activity.
+- `sandbox.stop`, `sandbox.destroy` and `volume.delete` all remove the sandbox and are idempotent. After `inactivityMs`
+  without activity the sandbox is destroyed.
+- `sandbox.attach` and `sandbox.detach` fence by epoch like the other resources. `process.*` and `files.*` do not apply
+  (`invalid_args`).
 
 ## Enrollment and connection
 
@@ -155,6 +169,8 @@ Semantics a provider must respect:
 - **`volume.delete`** may arrive after the pool reconnects. Make it idempotent.
 - **Browser.** The browser transport is `port.fetch` with `resource: "browser"` to the action service port `3000`. The
   provider must add the service credential itself and relay only `POST /v1`.
+- **MCP.** The mcp transport is `port.fetch` with `resource: "mcp"` to port `8080`, path `/mcp`; see above. The provider
+  keeps the adapter credential to itself and streams responses.
 - Missing or oversized files are `invalid_args`.
 
 ## Error codes
@@ -172,7 +188,7 @@ A provider implements `SandboxDriver` (`packages/pool-agent/src/driver.ts`):
 ```ts
 interface SandboxDriver {
   readonly name: string;                  // reported in hello.driver
-  readonly capabilities: PoolCapability[]; // "workspace" and/or "browser"
+  readonly capabilities: PoolCapability[]; // "workspace" plus optionally "browser" and "mcp"
   readonly instances?: PoolInstanceType[]; // sizes offered; reported in hello.instances when set
   start(): Promise<void>;                 // before first connect: reconcile from provider state
   stop(): Promise<void>;
@@ -191,4 +207,4 @@ interface SandboxDriver {
 - The package also provides the connector (`Connector`), enrollment and identity storage, the egress proxy with TLS
   interception, `FenceTable` and the platform client. The Docker Compose provider
   (`providers/docker-compose/src`) is the reference implementation: `docker-driver.ts` for workspaces,
-  `browser-sandbox.ts` for browsers, `orchestrator.ts` for the wiring.
+  `browser-sandbox.ts` for browsers, `mcp-sandbox.ts` for mcp sandboxes, `orchestrator.ts` for the wiring.

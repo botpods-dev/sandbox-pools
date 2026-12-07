@@ -81,7 +81,7 @@ describe("egress interception", () => {
     (globalThis as any).__upCa = upCa.certPem;
   });
 
-  async function boot(resource: "workspace" | "browser" = "workspace"): Promise<void> {
+  async function boot(resource: "workspace" | "browser" | "mcp" = "workspace"): Promise<void> {
     logs = [];
     const log = createLogger({ component: "egress", level: "debug", sink: (l) => logs.push(l) });
     registry = new IpRegistry();
@@ -344,6 +344,56 @@ describe("egress interception", () => {
     const ok = await get({ path: "/page" });
     assert.equal(ok.status, 200);
     assert.ok(!Object.keys(upstreamHits[0]!.headers).some((h) => h.startsWith("x-cap-")), "identity headers never reach the internet");
+  });
+
+  it("mcp identity: placeholders are swapped like a workspace, platform calls carry resource mcp, and the identity headers never reach the upstream", async () => {
+    interceptor.close();
+    proxy.closeAllConnections();
+    await new Promise<void>((r) => proxy.close(() => r()));
+    await boot("mcp");
+    // a client cannot pick its own consumer profile: the registry's mcp identity wins
+    const r = await get({ method: "POST", path: `/v1/${PLACEHOLDER}`, headers: { authorization: `Bearer ${PLACEHOLDER}`, "x-cap-consumer": "browser", "x-cap-workspace": "shared", "content-type": "text/plain" }, body: `{"key":"${PLACEHOLDER}"}` });
+    assert.equal(r.status, 200);
+    assert.equal(upstreamHits.length, 1);
+    const hit = upstreamHits[0]!;
+    assert.equal(hit.headers.authorization, `Bearer ${SECRET}`);
+    assert.ok(hit.url.includes(SECRET) && !hit.url.includes(PLACEHOLDER));
+    assert.equal(hit.body, `{"key":"${SECRET}"}`);
+    assert.ok(!Object.keys(hit.headers).some((h) => h.startsWith("x-cap-")), "identity headers never reach the internet");
+    assert.deepEqual(platform.snapshotCalls[0], { resource: "mcp", key: "ws-1" });
+    assert.equal(platform.swapCalls.length, 1);
+    assert.deepEqual({ resource: platform.swapCalls[0]!.resource, key: platform.swapCalls[0]!.key }, { resource: "mcp", key: "ws-1" });
+    assert.equal(platform.badSignatures, 0);
+    noLeak();
+    // the response scrub covers the live value
+    echoMode.leak = true;
+    const leaked = await get({ headers: { authorization: `Bearer ${PLACEHOLDER}` } });
+    assert.ok(!leaked.body.includes(SECRET) && leaked.body.includes(PLACEHOLDER));
+    noLeak();
+    // a placeholder sent to a host outside the row's allowed hosts is still refused
+    platform.allowedHosts = ["somewhere-else.test"];
+    assert.equal((await get({ headers: { authorization: `Bearer ${PLACEHOLDER}` } })).status, 403);
+  });
+
+  it("the swap path is for workspace and mcp only: the same request is refused for a browser identity", async () => {
+    for (const resource of ["workspace", "mcp"] as const) {
+      interceptor.close();
+      proxy.closeAllConnections();
+      await new Promise<void>((r) => proxy.close(() => r()));
+      await boot(resource);
+      platform.reset();
+      upstreamHits = [];
+      assert.equal((await get({ headers: { authorization: `Bearer ${PLACEHOLDER}` } })).status, 200, resource);
+      assert.equal(platform.swapCalls.length, 1, resource);
+    }
+    interceptor.close();
+    proxy.closeAllConnections();
+    await new Promise<void>((r) => proxy.close(() => r()));
+    await boot("browser");
+    platform.reset();
+    upstreamHits = [];
+    assert.equal((await get({ headers: { authorization: `Bearer ${PLACEHOLDER}` } })).status, 403);
+    assert.equal(platform.swapCalls.length, 0);
   });
 
   it("plain-HTTP proxy requests go through the same core", async () => {

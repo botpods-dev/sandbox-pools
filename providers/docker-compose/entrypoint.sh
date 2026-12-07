@@ -1,5 +1,5 @@
 #!/bin/sh
-# One image, four roles. ROLE selects what runs.
+# One image, several roles (orchestrator, egress, init, workspace, browser, mcp). ROLE selects what runs.
 set -eu
 
 case "${ROLE:-}" in
@@ -56,8 +56,15 @@ case "${ROLE:-}" in
     exec node /srv/browser/service/server.mjs
     ;;
 
+  mcp)
+    # Root with only SETUID, SETGID and KILL (cap-drop ALL, read-only rootfs, no-new-privileges). The launcher listens on
+    # the private service port, starts the MCP server as 1000:1000 when the orchestrator sends /start, and forwards only
+    # authenticated requests to it. It is the container's main process: if it ends, the container ends.
+    exec /opt/mcp/bin/python -I /opt/local_mcp_launcher.py
+    ;;
+
   *)
-    echo "ROLE must be one of orchestrator|egress|workspace|browser (got '${ROLE:-}')" >&2
+    echo "ROLE must be one of orchestrator|egress|workspace|browser|mcp (got '${ROLE:-}')" >&2
     exit 64
     ;;
 esac

@@ -1,4 +1,4 @@
-import { BROWSER_CONSUMER, CONSUMER_HEADER, CONTAINER_HEADER, SANDBOX_HEADER, SHARED_WORKSPACE, WORKSPACE_HEADER } from "./identity";
+import { BROWSER_CONSUMER, CONSUMER_HEADER, CONTAINER_HEADER, MCP_CONSUMER, SANDBOX_HEADER, SHARED_WORKSPACE, WORKSPACE_HEADER } from "./identity";
 import { egressLog, type EgressLogEvent } from "./log";
 import {
   blockedResponse,
@@ -384,7 +384,7 @@ function takeIdentity(headers: Headers): { sandboxName: string; containerId: str
   if (!SANDBOX_NAME.test(sandboxName) || containerId.length === 0 || containerId.length > 128) {
     return null;
   }
-  if (consumer !== null && consumer !== BROWSER_CONSUMER) return null;
+  if (consumer !== null && consumer !== BROWSER_CONSUMER && consumer !== MCP_CONSUMER) return null;
   if (workspace !== null && workspace !== SHARED_WORKSPACE) return null;
   return { sandboxName, containerId, browser: consumer === BROWSER_CONSUMER, shared: workspace === SHARED_WORKSPACE };
 }

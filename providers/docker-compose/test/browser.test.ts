@@ -126,10 +126,19 @@ describe("docker driver: browser sandboxes", () => {
     assert.deepEqual(mk(baseConfig({ browserImage: undefined })).capabilities, ["workspace"]);
   });
 
-  it("does not advertise mcp and rejects an mcp ensure", async () => {
-    assert.equal((driver.capabilities as string[]).includes("mcp"), false);
+  it("advertises mcp only when the pool enables it; with mcp off an mcp ensure is invalid_args", async () => {
+    assert.equal((driver.capabilities as string[]).includes("mcp"), false, "the driver config has to turn mcp on");
     const launch = { command: "npx", args: [], env: {} };
-    await fail(call("sandbox.ensure", ensureArgs("m1", { resource: "mcp", launch }), driver), "invalid_args");
+    await fail(call("sandbox.ensure", ensureArgs("m1", { resource: "mcp", persistence: "none", launch }), driver), "invalid_args");
+    assert.deepEqual(mk(baseConfig({ mcpEnabled: true })).capabilities, ["workspace", "browser", "mcp"]);
+    const off = mk(baseConfig({ mcpEnabled: false }));
+    await fail(call("sandbox.ensure", ensureArgs("m1", { resource: "mcp", persistence: "none", launch }), off), "invalid_args");
+  });
+
+  it("a browser or workspace ensure that carries a launch spec is invalid_args", async () => {
+    const launch = { command: "npx", args: [], env: {} };
+    await fail(call("sandbox.ensure", ensureArgs("b1", { launch })), "invalid_args");
+    await fail(call("sandbox.ensure", { resource: "workspace", key: "w1", persistence: "pool-volume", inactivityMs: 60_000, launch }), "invalid_args");
   });
 
   it("without a browser image a browser ensure is invalid_args", async () => {

@@ -62,7 +62,7 @@ Properties:
 - **Fail closed.** Any failure produces a `502`; a placeholder is never forwarded half-swapped or unswapped as a
   fallback for a failed swap.
 - **Browser sandboxes never receive swaps.** A placeholder-shaped token in a browser's URL, headers or body is blocked
-  with `403`.
+  with `403`. MCP sandboxes use placeholders like workspaces do.
 - **WebSockets:** upgrade requests containing a placeholder are refused (`403`); frames after the upgrade are neither
   scanned nor swapped.
 - Client-sent `x-cap-*` headers are stripped; the egress sets identity headers itself.
@@ -86,9 +86,9 @@ could attach to the process or change the image. Run the pool on a host you trus
 
 ## Container isolation
 
-Sandboxes (workspace and browser) are created with:
+Sandboxes (workspace, browser and mcp) are created with:
 
-- `cap_drop: ALL` and nothing added back, `no-new-privileges`, a read-only root filesystem with small tmpfs mounts for
+- `cap_drop: ALL` and nothing added back (the one exception, in mcp sandboxes, is described below), `no-new-privileges`, a read-only root filesystem with small tmpfs mounts for
   `/tmp`, `/var/tmp` and `/run`, and `init: true`.
 - CPU, memory (no swap) and PID limits, from the instance type (or the pool default instance) in [configuration.md](configuration.md#instance-types).
 - Attachment to the internal `sandbox` network only (no default route). The proxy variables are a convenience; the network
@@ -102,6 +102,33 @@ default profile plus exactly those syscalls. This is the one relaxation. `POOL_B
 larger relaxation. If the host kernel forbids user namespaces, browser tools fail; they never fall back to an
 unsandboxed Chromium. A random per-launch credential protects the browser's action service; the orchestrator relays only
 the one request type the platform needs, so the profile archive and restore endpoints are unreachable from the platform.
+
+**MCP sandboxes** run one stdio MCP server each, started from the pool image (the same image as workspaces; it ships a
+Python virtual environment, Node.js and `uv`, so a server is typically started with `npx`, `uvx` or `python`):
+
+- Disposable: no volume, a read-only root filesystem and a memory-backed `/workspace` that disappears with the container.
+  An idle sandbox is destroyed.
+- The container's main process is a small launcher. It runs as root with `cap_drop: ALL` and only three capabilities added
+  back, `SETUID` and `SETGID` (to drop to `1000:1000`) and `KILL` (to stop the server's process group). The MCP server runs
+  as `1000:1000` with no capabilities, under `no-new-privileges`, and it does not inherit the launcher's environment: it
+  gets its launch environment (placeholders only), the proxy settings and a path to the interception CA.
+- The launch environment contains **placeholders only**, never secret values. The server's requests go through the same
+  egress proxy and policy as any other sandbox (internal network, interception, placeholder swap, response scrub); the
+  egress asks the platform for a swap exactly as for a workspace. A placeholder is only swapped for hosts the platform
+  allows for it.
+- A random 32-byte **bridge token** is generated per container by the orchestrator, which keeps it in memory. The token
+  appears in the container's environment (`MCP_LAUNCH_TOKEN`, visible to anyone who can inspect the container through the
+  Docker API, the same exposure as the browser service token; the orchestrator is the only such holder). It is not in
+  labels or the command line, and the platform never sees it. The launcher reads it at startup and removes it from its own
+  environment, so neither the adapter nor the MCP server inherits it. The launcher then requires it as the bearer of the
+  single start request, so another container on the network cannot start the server first, and as the bearer of every MCP
+  request. The orchestrator adds it to every request it relays and overwrites any `Authorization` header the platform
+  sent. Because the orchestrator holds the token only in memory, an mcp container that outlives its orchestrator cannot be
+  addressed and is removed when the orchestrator starts again.
+- The orchestrator relays only `POST`, `GET` and `DELETE` on `/mcp` of the launcher port. The launcher's other endpoints
+  (readiness and start) are never reachable through the tunnel.
+- As for all sandboxes of a pool, other containers on the internal `sandbox` network can reach the launcher port, but
+  without the token they can only learn that it is ready.
 
 ### Docker socket
 

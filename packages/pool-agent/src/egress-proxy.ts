@@ -22,7 +22,7 @@ import type { Logger } from "./log";
 import { silentLogger } from "./log";
 
 export interface RegistryEntry {
-  resource: "workspace" | "browser";
+  resource: "workspace" | "browser" | "mcp";
   key: string;
   sessionId?: string;
   epoch?: number;
@@ -268,7 +268,7 @@ export function createRegistryApi(registry: IpRegistry, log: Logger = silentLogg
     res.writeHead(status, { "content-type": "application/json", "content-length": Buffer.byteLength(b) }).end(b);
   };
   const validEntry = (e: any): e is RegistryEntry =>
-    e && (e.resource === "workspace" || e.resource === "browser") && typeof e.key === "string" && /^[a-z0-9-]{1,64}$/.test(e.key) &&
+    e && (e.resource === "workspace" || e.resource === "browser" || e.resource === "mcp") && typeof e.key === "string" && /^[a-z0-9-]{1,64}$/.test(e.key) &&
     (e.sessionId === undefined || typeof e.sessionId === "string") && (e.epoch === undefined || Number.isInteger(e.epoch));
   return http.createServer(async (req, res) => {
     try {

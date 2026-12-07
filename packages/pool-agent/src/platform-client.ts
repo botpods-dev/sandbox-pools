@@ -17,7 +17,7 @@ import type { EgressIdentity } from "./identity";
 import type { Logger } from "./log";
 import { silentLogger } from "./log";
 
-export type EgressResource = "workspace" | "browser";
+export type EgressResource = "workspace" | "browser" | "mcp";
 
 export interface SnapshotBundle {
   snapshot: EgressSnapshot;

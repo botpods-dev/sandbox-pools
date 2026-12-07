@@ -17,7 +17,7 @@ Full documentation is in the repository's [docs](../../docs): [getting started](
 | `egress` | Sandbox proxy, secret swap, local CA, relay to the platform | `sandbox`, `control`, `outside` |
 | `orchestrator` | Enrolls, holds the tunnel, drives Docker | `docker`, `control`, `sandbox` |
 | `browser-image` | Carries the browser image so `docker compose pull` fetches it; never runs anything | none |
-| sandboxes | Created on demand: `sbx-ws-<key>` (workspace), `sbx-br-<key>` (browser) | `sandbox` only |
+| sandboxes | Created on demand: `sbx-ws-<key>` (workspace), `sbx-br-<key>` (browser), `sbx-mcp-<key>` (MCP server) | `sandbox` only |
 
 `sandbox`, `control` and `docker` are internal networks without a route out; only `egress` joins `outside`.
 
@@ -60,6 +60,7 @@ Set in `.env`; defaults in parentheses. Full reference: [configuration](../../do
 | `POOL_MAX_SANDBOXES` (`10`) | Running sandboxes; beyond it requests fail with `pool_capacity` |
 | `POOL_INSTANCE_TYPES` (built-in six sizes) | JSON array of the sandbox sizes this pool offers; reported to the platform |
 | `POOL_DEFAULT_INSTANCE` (`basic`) / `POOL_DEFAULT_BROWSER_INSTANCE` (`standard-1`) | Size used when none is named; must be in the list |
+| `POOL_MCP` (`on`) / `POOL_DEFAULT_MCP_INSTANCE` (`POOL_DEFAULT_INSTANCE`) | `off`, `0` or `false` stops the pool advertising the `mcp` capability; size used for MCP sandboxes when none is named |
 | `POOL_TMPFS_MB` (`256`) | `/tmp` size per sandbox |
 | `POOL_RUNTIME` | `runsc` for gVisor |
 | `POOL_IMAGE`, `POOL_BROWSER_IMAGE` | Image references (empty browser image disables the browser capability) |
@@ -79,7 +80,10 @@ Set in `.env`; defaults in parentheses. Full reference: [configuration](../../do
 Sandboxes have all capabilities dropped, `no-new-privileges`, a read-only root filesystem, CPU/memory/PID limits and an
 internal network with no route out. Workspaces mount `ws-<key>` at `/workspace`. Browser sandboxes run Chromium's own
 sandbox and use `seccomp-browser.json`, the one relaxation. The orchestrator is root-equivalent through the Docker
-socket, hence the dedicated host. Details: [security](../../docs/security.md).
+socket, hence the dedicated host. MCP sandboxes run one stdio MCP server each from the pool image, with no volume: the
+launcher (`ROLE=mcp`) is the container's main process and keeps only `SETUID`, `SETGID` and `KILL` to start the server
+as `1000:1000`; the connector keeps the per-container bearer token in memory, so after an orchestrator restart those
+containers are removed and the platform starts them again. Details: [security](../../docs/security.md).
 
 ## Files
 
@@ -88,8 +92,8 @@ socket, hence the dedicated host. Details: [security](../../docs/security.md).
 | `compose.yaml` | The services, networks and volumes (no build section) |
 | `compose.build.yaml` | Build-from-checkout override |
 | `.env.example` | Template for `.env` |
-| `Dockerfile` | One image, `ROLE` selects orchestrator, egress, workspace or browser (`--target browser`) |
-| `entrypoint.sh` | Role entrypoint; builds the CA bundle in sandboxes |
+| `Dockerfile` | One image, `ROLE` selects orchestrator, egress, workspace, mcp or browser (`--target browser`) |
+| `entrypoint.sh` | Role entrypoint; builds the CA bundle in workspace sandboxes and starts the launcher in MCP sandboxes |
 | `seccomp-browser.json` | Seccomp profile for browser sandboxes |
 | `scripts/build-images.sh` | Builds (and optionally pushes) both images |
 

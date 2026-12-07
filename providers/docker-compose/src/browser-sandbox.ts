@@ -209,6 +209,7 @@ export class BrowserSandboxes {
 
   async ensure(a: PoolOpArgs["sandbox.ensure"], limits: { min: number; max: number }): Promise<PoolOpResult["sandbox.ensure"]> {
     assertKey(a.key);
+    if (a.launch !== undefined) invalid("launch is only valid for mcp sandboxes");
     if (!this.h.cfg.browserImage) invalid("browser resources are not enabled on this pool (set POOL_BROWSER_IMAGE)");
     if (a.persistence !== "none" && a.persistence !== "pool-volume") invalid("persistence must be none or pool-volume");
     if (!Number.isInteger(a.inactivityMs) || a.inactivityMs < limits.min || a.inactivityMs > limits.max) {
