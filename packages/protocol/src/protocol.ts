@@ -327,4 +327,24 @@ export interface EgressSwapItem {
   runId: string;
   host: string;
   revision: number | null;
+  /**
+   * Absent: the value is being delivered into an outgoing request (release only for the secret's allowed hosts).
+   * "scrub": the value is only used to scrub a response and is never placed in a request.
+   */
+  purpose?: "scrub";
+}
+
+/** Validates an egress swap item; `purpose` must be absent or exactly "scrub". Returns null when malformed. */
+export function parseEgressSwapItem(value: unknown): EgressSwapItem | null {
+  if (typeof value !== "object" || value === null) return null;
+  const v = value as Record<string, unknown>;
+  for (const k of ["sessionId", "grant", "secret", "runId", "host"]) if (typeof v[k] !== "string") return null;
+  if (v.revision !== null && !(typeof v.revision === "number" && Number.isSafeInteger(v.revision))) return null;
+  if (v.purpose !== undefined && v.purpose !== "scrub") return null;
+  const item: EgressSwapItem = {
+    sessionId: v.sessionId as string, grant: v.grant as string, secret: v.secret as string,
+    runId: v.runId as string, host: v.host as string, revision: v.revision as number | null,
+  };
+  if (v.purpose === "scrub") item.purpose = "scrub";
+  return item;
 }

@@ -165,7 +165,7 @@ export function createEgressInterceptor(opts: EgressInterceptorOptions): EgressI
       loadShared: load,
       record,
       recordShared: record,
-      resolveSecret: async (secretName, runId, host, revision) => {
+      resolveSecret: async (secretName, runId, host, revision, purpose) => {
         const snap = current;
         if (!snap) return null;
         const row = snap.snapshot.placeholders.find((p) => p.secretName === secretName && p.runId === runId);
@@ -173,7 +173,7 @@ export function createEgressInterceptor(opts: EgressInterceptorOptions): EgressI
         if (sessionId === null) return null;
         const grant = snap.grants.get(sessionId);
         if (!grant || grant.expiresAt <= now()) return null;
-        return opts.platform.swap(entry.resource, entry.key, { sessionId, grant: grant.grant, secret: secretName, runId, host, revision: revision ?? null });
+        return opts.platform.swap(entry.resource, entry.key, { sessionId, grant: grant.grant, secret: secretName, runId, host, revision: revision ?? null, ...(purpose === "scrub" ? { purpose: "scrub" as const } : {}) });
       },
       fetchImpl: upstreamFetch,
       now,

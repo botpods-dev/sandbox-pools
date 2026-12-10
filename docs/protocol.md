@@ -93,6 +93,13 @@ clock window is +/- 60 seconds and each nonce is single use. Answers containing 
 egress X25519 key (ephemeral X25519, HKDF-SHA-256 with info `sbp-seal-v1`, AES-256-GCM, with additional authenticated
 data bound to the pool). A bearer token is never used.
 
+A swap item is `{sessionId, grant, secret, runId, host, revision, purpose?}`. `purpose` is absent for a delivery (the
+value will be placed in the outgoing request to `host`) and is exactly `"scrub"` when the value is only needed to
+scrub the response and is never placed in a request. A platform may release a `"scrub"` value for any host, while a
+delivery should be released only for hosts allowed for that secret. Deliveries never carry the field, so they work
+unchanged with a platform that does not know it; such a platform may refuse scrub reads, which fails closed (the
+request is answered with 502, as before this field existed).
+
 ## Frames
 
 Text frames are JSON; binary frames carry stream chunks as `[u32 big-endian header length][UTF-8 JSON header][payload]`.

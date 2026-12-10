@@ -7,11 +7,22 @@ import {
   decodeChunk, encodeChunk, fingerprint, generateSealingKeyPair, generateSigningKeyPair, isCompatibleProtocol,
   newKeyId, newNonce, newPoolId, newRegistrationToken, newRunGrant, open, parseConnectorTextFrame,
   parsePlatformTextFrame, requestSignaturePayload, seal, sha256Hex, sign, signRequest, utf8Encode, verify,
-  verifySignedRequest, type ChunkHeader,
+  verifySignedRequest, parseEgressSwapItem, type ChunkHeader,
 } from "@botpods-dev/sandbox-pool-protocol";
 
 const throwsCode = (fn: () => unknown, code: string) =>
   assert.throws(fn, (e: unknown) => e instanceof PoolProtocolError && e.code === code);
+
+test("egress swap item: purpose is absent or exactly \"scrub\"", () => {
+  const base = { sessionId: "s", grant: "g", secret: "K", runId: "r", host: "h.test", revision: 3 };
+  assert.deepEqual(parseEgressSwapItem(base), base);
+  assert.deepEqual(parseEgressSwapItem({ ...base, purpose: "scrub" }), { ...base, purpose: "scrub" });
+  assert.equal(parseEgressSwapItem({ ...base, purpose: "deliver" }), null);
+  assert.equal(parseEgressSwapItem({ ...base, purpose: "" }), null);
+  assert.equal(parseEgressSwapItem({ ...base, purpose: null }), null);
+  assert.equal(parseEgressSwapItem({ ...base, host: 1 }), null);
+  assert.equal(parseEgressSwapItem(null), null);
+});
 
 test("encoding: base64 and base64url round trip", () => {
   for (let n = 0; n < 40; n++) {
