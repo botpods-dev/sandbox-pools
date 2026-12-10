@@ -189,7 +189,9 @@ export class McpSandboxes {
           "/var/tmp": `${tmp},mode=1777`,
           "/run": "rw,nosuid,nodev,size=16m,mode=0755",
           // The server's working directory and HOME (package caches, scratch files): memory-backed, gone with the container.
-          [MCP_WORKDIR]: `${tmp},uid=1000,gid=1000,mode=0755`,
+          // `exec` because Docker mounts tmpfs noexec by default, and package runners (`npx -y`, `uvx`) install the
+          // server under HOME and execute it from there. The server is the launched command itself, so this grants nothing new.
+          [MCP_WORKDIR]: `${tmp},exec,uid=1000,gid=1000,mode=0755`,
         },
         CapDrop: ["ALL"],
         CapAdd: ["SETUID", "SETGID", "KILL"],

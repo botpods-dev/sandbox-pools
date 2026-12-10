@@ -245,6 +245,8 @@ describe("docker driver: mcp sandboxes", () => {
     assert.equal(hc.NanoCpus, 250_000_000);
     assert.equal(hc.PidsLimit, 512);
     assert.ok(hc.Tmpfs["/tmp"].includes("size=256m") && hc.Tmpfs["/workspace"].includes("uid=1000"));
+    // Package runners execute what they install under HOME; Docker's tmpfs default is noexec.
+    assert.ok(hc.Tmpfs["/workspace"].split(",").includes("exec"), "HOME tmpfs must allow exec");
     assert.ok(!hc.Binds.some((b: string) => b.startsWith("/")), "no host paths");
     assert.deepEqual(spec.Labels, {
       "sandbox-pool.pool": "sbp_0123456789abcdef", "sandbox-pool.resource": "mcp", "sandbox-pool.key": "m1",
