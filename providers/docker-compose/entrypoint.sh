@@ -36,7 +36,7 @@ case "${ROLE:-}" in
     # Runs as 1000:1000 straight from the container spec (cap-drop ALL, read-only rootfs): nothing here needs root.
     # Three tmpfs mounts, owned by the browser user, are filled at start so the rootfs can stay read-only:
     #   /etc/browser-ca                  the interception CA at the path images/browser/service/ca-trust.mjs reads
-    #   /etc/chromium/policies/managed (+ /etc/opt/chrome/...)   a managed Chromium policy that fixes the proxy.
+    #   /etc/chromium/policies/managed (+ /etc/opt/chrome/... and /etc/opt/chrome_for_testing/...)   a managed Chromium policy that fixes the proxy.
     # Chromium never sees proxy environment variables (the service passes an allowlisted env), so the proxy is policy.
     # Without the CA or a valid proxy value the browser fails closed: it does not start.
     ca=/etc/browser-ca/pool-ca.crt
@@ -49,7 +49,7 @@ case "${ROLE:-}" in
       ""|*[!A-Za-z0-9.:-]*) echo "ROLE=browser: POOL_PROXY_SERVER is missing or malformed" >&2; exit 70 ;;
     esac
     policy="{\"ProxyMode\":\"fixed_servers\",\"ProxyServer\":\"${POOL_PROXY_SERVER}\",\"ProxyBypassList\":\"\",\"DnsOverHttpsMode\":\"off\",\"BrowserSignin\":0,\"MetricsReportingEnabled\":false}"
-    for dir in /etc/chromium/policies/managed /etc/opt/chrome/policies/managed; do
+    for dir in /etc/chromium/policies/managed /etc/opt/chrome/policies/managed /etc/opt/chrome_for_testing/policies/managed; do
       printf '%s' "$policy" > "$dir/pool-proxy.json"
     done
     mkdir -p /run/pool

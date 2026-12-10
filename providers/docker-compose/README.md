@@ -79,7 +79,7 @@ Set in `.env`; defaults in parentheses. Full reference: [configuration](../../do
 
 Sandboxes have all capabilities dropped, `no-new-privileges`, a read-only root filesystem, CPU/memory/PID limits and an
 internal network with no route out. Workspaces mount `ws-<key>` at `/workspace`. Browser sandboxes run Chromium's own
-sandbox and use `seccomp-browser.json`, the one relaxation. The orchestrator is root-equivalent through the Docker
+sandbox and use `seccomp-browser.json`, the one relaxation: Docker's default profile plus `clone`, `setns`, `unshare` and `chroot` without a capability condition, because Chromium's namespace sandbox calls `chroot` inside its own user namespace (the kernel still requires `CAP_SYS_CHROOT`, which it holds only there; the container itself keeps no capabilities). The orchestrator is root-equivalent through the Docker
 socket, hence the dedicated host. MCP sandboxes run one stdio MCP server each from the pool image, with no volume: the
 launcher (`ROLE=mcp`) is the container's main process and keeps only `SETUID`, `SETGID` and `KILL` to start the server
 as `1000:1000`; the connector keeps the per-container bearer token in memory, so after an orchestrator restart those

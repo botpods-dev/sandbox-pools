@@ -51,8 +51,9 @@
 	],
 	"syscalls": [
 		{
-			"comment": "Allow create user namespaces",
+			"comment": "Allow create user namespaces; chroot is used by Chromium's namespace sandbox inside its own user namespace (the kernel still requires the capability, which exists only there)",
 			"names": [
+				"chroot",
 				"clone",
 				"setns",
 				"unshare"
