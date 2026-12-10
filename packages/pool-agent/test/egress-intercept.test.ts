@@ -294,6 +294,20 @@ describe("egress interception", () => {
       assert.equal(upstreamHits.length, 0);
       assert.equal(platform.swapCalls.length, 0);
     });
+
+    it("a platform that does not know purpose: scrub reads fall back to plain reads", async () => {
+      platform.rejectPurpose = true;
+      platform.extraSecrets = [];
+      echoMode.extra = "";
+      // Placeholder-free request to the host the only live secret allows: works as before the field existed.
+      const r = await get({});
+      assert.equal(r.status, 200);
+      assert.ok(!r.body.includes(SECRET));
+      const items = platform.swapCalls.map((c) => c.items[0]);
+      assert.equal(items.length, 2);
+      assert.equal(items[0].purpose, "scrub");
+      assert.ok(!("purpose" in items[1]), "the retry is a plain read");
+    });
   });
 
   it("swap denied -> 502 and nothing reaches the upstream", async () => {

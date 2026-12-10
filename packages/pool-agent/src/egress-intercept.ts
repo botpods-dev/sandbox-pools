@@ -173,7 +173,13 @@ export function createEgressInterceptor(opts: EgressInterceptorOptions): EgressI
         if (sessionId === null) return null;
         const grant = snap.grants.get(sessionId);
         if (!grant || grant.expiresAt <= now()) return null;
-        return opts.platform.swap(entry.resource, entry.key, { sessionId, grant: grant.grant, secret: secretName, runId, host, revision: revision ?? null, ...(purpose === "scrub" ? { purpose: "scrub" as const } : {}) });
+        const item = { sessionId, grant: grant.grant, secret: secretName, runId, host, revision: revision ?? null };
+        if (purpose !== "scrub") return opts.platform.swap(entry.resource, entry.key, item);
+        const scrub = await opts.platform.swap(entry.resource, entry.key, { ...item, purpose: "scrub" });
+        // A platform that does not know `purpose` refuses the item; retry it as a plain host-scoped read so a
+        // request to a host every live secret allows keeps working. The value is still used only for the scrub.
+        if (scrub === null) return opts.platform.swap(entry.resource, entry.key, item);
+        return scrub;
       },
       fetchImpl: upstreamFetch,
       now,

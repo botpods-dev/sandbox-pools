@@ -23,6 +23,8 @@ export class FakeEgressPlatform {
   extraSecrets: Array<{ secretName: string; placeholder: string; value: string; allowedHosts: string[] }> = [];
   /** "ok" | "denied" | "stale-once" | 429 */
   swapMode: "ok" | "denied" | "stale-once" | 429 = "ok";
+  /** Models a platform that predates `purpose`: any item carrying it is refused as malformed. */
+  rejectPurpose = false;
   private staleServed = false;
 
   constructor(readonly identity: () => EgressIdentity) {}
@@ -38,6 +40,7 @@ export class FakeEgressPlatform {
     this.allowedHosts = [HOST];
     this.agentAllowedHosts = [];
     this.extraSecrets = [];
+    this.rejectPurpose = false;
   }
 
   async start(): Promise<void> {
@@ -95,7 +98,7 @@ export class FakeEgressPlatform {
         ? { value: SECRET, allowedHosts: this.allowedHosts }
         : this.extraSecrets.find((x) => x.secretName === item.secret);
       if (!known) return json(403, { error: "forbidden" });
-      if (item.purpose !== undefined && item.purpose !== "scrub") return json(400, { error: "bad_request" });
+      if (item.purpose !== undefined && (this.rejectPurpose || item.purpose !== "scrub")) return json(400, { error: "bad_request" });
       if (item.purpose !== "scrub" && !known.allowedHosts.includes(item.host)) return json(200, { ok: false, error: "denied" });
       const sealed = await seal(this.id.sealing.publicKey, enc.encode(JSON.stringify({ values: [known.value] })), `${this.id.poolId}\n${body.key}`);
       return json(200, { ok: true, sealed });

@@ -97,8 +97,8 @@ A swap item is `{sessionId, grant, secret, runId, host, revision, purpose?}`. `p
 value will be placed in the outgoing request to `host`) and is exactly `"scrub"` when the value is only needed to
 scrub the response and is never placed in a request. A platform may release a `"scrub"` value for any host, while a
 delivery should be released only for hosts allowed for that secret. Deliveries never carry the field, so they work
-unchanged with a platform that does not know it; such a platform may refuse scrub reads, which fails closed (the
-request is answered with 502, as before this field existed).
+unchanged with a platform that does not know it. When such a platform refuses a scrub item, the pool agent retries it
+once without `purpose` (a plain host-scoped read), which is the behaviour before this field existed.
 
 ## Frames
 
