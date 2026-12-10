@@ -34,6 +34,9 @@ describe("docker compose pool (real docker)", { skip: enabled ? false : "set POO
   const BR_KEY = "it-br-1";
   let platform: FakePlatform;
   let env: NodeJS.ProcessEnv;
+  // Teardown only removes what this test brought up: the compose file has a fixed project name, so an
+  // unguarded `down -v` after a refused start would remove an existing deployment and its volumes.
+  let started = false;
 
   const docker = (...args: string[]) => execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   const compose = (...args: string[]) =>
@@ -62,10 +65,15 @@ describe("docker compose pool (real docker)", { skip: enabled ? false : "set POO
     env = { ...process.env, POOL_TOKEN: platform.validToken, PLATFORM_URL: `http://${gateway}:${port}`, POOL_IMAGE: IMAGE, POOL_BROWSER_IMAGE: BROWSER_IMAGE, POOL_MAX_SANDBOXES: "2" };
     docker("build", "-f", path.join(composeDir, "Dockerfile"), "-t", IMAGE, repoRoot);
     docker("build", "-f", path.join(composeDir, "Dockerfile"), "--target", "browser", "-t", BROWSER_IMAGE, repoRoot);
+    started = true;
     compose("up", "-d", "--no-build");
   });
 
   after(async () => {
+    if (!started) {
+      await platform?.stop();
+      return;
+    }
     try {
       compose("down", "-v", "--remove-orphans");
     } catch {

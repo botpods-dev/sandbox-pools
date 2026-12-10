@@ -163,6 +163,7 @@ describe("docker driver: browser sandboxes", () => {
     assert.equal(hc.Memory, 4096 * 1024 * 1024, "defaults to the standard-1 class like the default browser instance");
     assert.ok(hc.PidsLimit >= 512);
     assert.ok(hc.Tmpfs["/etc/browser-ca"] && hc.Tmpfs["/etc/chromium/policies/managed"], "CA and proxy policy live on tmpfs, owned by the browser user");
+    for (const d of ["/etc/chromium/policies/managed", "/etc/opt/chrome/policies/managed", "/etc/opt/chrome_for_testing/policies/managed"]) assert.ok(hc.Tmpfs[d], `managed policy dir ${d} is a tmpfs`);
     assert.ok(!hc.Binds.some((b: string) => b.startsWith("/")), "no host paths");
     assert.deepEqual(spec.Labels, {
       "sandbox-pool.pool": "sbp_0123456789abcdef", "sandbox-pool.resource": "browser", "sandbox-pool.key": "b1",
@@ -182,6 +183,9 @@ describe("docker driver: browser sandboxes", () => {
     const profile = JSON.parse(shipped);
     assert.equal(profile.defaultAction, "SCMP_ACT_ERRNO");
     assert.ok(shipped.includes("unshare") && !shipped.includes("\n"));
+    const userns = profile.syscalls.find((s: any) => s.action === "SCMP_ACT_ALLOW" && s.names.includes("unshare"));
+    assert.ok(userns && !userns.includes?.caps && !userns.args?.length, "userns syscalls are allowed unconditionally");
+    assert.ok(userns.names.includes("chroot"), "Chromium's namespace sandbox chroots without a container capability");
     await assert.rejects(loadBrowserSeccomp("/nonexistent/profile.json"));
     assert.equal(loadOrchestratorConfig({ POOL_IMAGE: "x" } as any).driver.browserImage, undefined);
     assert.equal(loadOrchestratorConfig({ POOL_IMAGE: "x", POOL_BROWSER_IMAGE: "b" } as any).driver.browserImage, "b");

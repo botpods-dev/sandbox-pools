@@ -153,6 +153,7 @@ export class BrowserSandboxes {
           "/etc/browser-ca": small,
           "/etc/chromium/policies/managed": small,
           "/etc/opt/chrome/policies/managed": small,
+          "/etc/opt/chrome_for_testing/policies/managed": small,
         },
         CapDrop: ["ALL"],
         CapAdd: [],

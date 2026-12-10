@@ -41,13 +41,19 @@ const service = createBrowserService({
       // channel "chromium" = full Chromium (new headless).
       // One persistent context on the profile directory: cookies, storage and
       // cache live in it and are exactly what the archive captures on close.
-      context = await chromium.launchPersistentContext(PROFILE_DIR, {
-        channel: "chromium",
-        chromiumSandbox: true,
-        env,
-        args: ["--disable-dev-shm-usage"],
-        acceptDownloads: false,
-      });
+      try {
+        context = await chromium.launchPersistentContext(PROFILE_DIR, {
+          channel: "chromium",
+          chromiumSandbox: true,
+          env,
+          args: ["--disable-dev-shm-usage"],
+          acceptDownloads: false,
+        });
+      } catch (err) {
+        // Launch handles no page content, so the error message is safe to log. Page actions keep fixed messages only.
+        console.error(JSON.stringify({ level: "error", event: "browser_launch_failed", name: err?.name ?? "Error", message: String(err?.message ?? err).slice(0, 2000) }));
+        throw err;
+      }
       context.on("close", () => { context = null; });
       // Only web schemes; file:, chrome:, devtools: and similar never load.
       await context.route((url) => !/^(https?|about|data|blob):/i.test(url.toString()) ? true : false, (route) => route.abort());
