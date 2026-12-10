@@ -42,7 +42,7 @@ describe("egress interception", () => {
   let interceptor: EgressInterceptor;
   let logs: string[] = [];
   let issuer: Awaited<ReturnType<typeof createLeafIssuer>>;
-  const echoMode = { leak: false };
+  const echoMode = { leak: false, extra: "" };
 
   before(async () => {
     dir = await mkdtemp(path.join(tmpdir(), "egress-intercept-"));
@@ -59,7 +59,7 @@ describe("egress interception", () => {
       req.on("end", () => {
         const body = Buffer.concat(chunks).toString("utf8");
         upstreamHits.push({ url: req.url ?? "", headers: req.headers, body });
-        const out = echoMode.leak ? `you sent ${SECRET} in the body` : "ok";
+        const out = echoMode.leak ? `you sent ${SECRET} ${echoMode.extra} in the body` : "ok";
         res.writeHead(200, { "content-type": "text/plain", "x-echo": echoMode.leak ? SECRET : "none" }).end(out);
       });
     };
@@ -103,6 +103,7 @@ describe("egress interception", () => {
     upstreamHits = [];
     wsHits = 0;
     echoMode.leak = false;
+    echoMode.extra = "";
     await boot();
   });
   afterEach(async () => {
@@ -252,6 +253,61 @@ describe("egress interception", () => {
     assert.equal(platform.swapCalls.length, 0);
     assert.ok(logs.some((l) => l.includes("proxy_block")), "block recorded locally");
     noLeak();
+  });
+
+  describe("host-scoped secrets", () => {
+    const PLACEHOLDER_B = "ph_" + "b1c2d3e4".repeat(4);
+    const SECRET_B = "other-s3cr3t-value-9876543";
+    const HOST_B = "b.test";
+    const HOST_C = "c.test";
+    beforeEach(() => {
+      platform.allowedHosts = [HOST]; // secret A: HOST only
+      platform.extraSecrets = [{ secretName: "OTHER_KEY", placeholder: PLACEHOLDER_B, value: SECRET_B, allowedHosts: [HOST_B] }];
+      echoMode.leak = true;
+      echoMode.extra = SECRET_B;
+    });
+
+    it("a request to a third host with no placeholder passes and the response is scrubbed of both values", async () => {
+      const r = await get({ host: HOST_C });
+      assert.equal(r.status, 200);
+      assert.ok(!r.body.includes(SECRET) && !r.body.includes(SECRET_B));
+      assert.ok(r.body.includes(PLACEHOLDER) && r.body.includes(PLACEHOLDER_B));
+      assert.equal(platform.swapCalls.length, 2);
+      for (const c of platform.swapCalls) assert.equal(c.items[0].purpose, "scrub");
+    });
+
+    it("delivery for A's host swaps A's value; the other secret is resolved for scrubbing only", async () => {
+      const r = await get({ headers: { authorization: `Bearer ${PLACEHOLDER}` } });
+      assert.equal(r.status, 200);
+      assert.equal(upstreamHits[0]!.headers.authorization, `Bearer ${SECRET}`);
+      assert.ok(!r.body.includes(SECRET) && !r.body.includes(SECRET_B));
+      const items = platform.swapCalls.map((c) => c.items[0]);
+      const a = items.find((i) => i.secret === "API_KEY");
+      const b = items.find((i) => i.secret === "OTHER_KEY");
+      assert.ok(!("purpose" in a), "delivery item carries no purpose field");
+      assert.equal(b.purpose, "scrub");
+    });
+
+    it("A's placeholder sent to B's host is still blocked", async () => {
+      const r = await get({ host: HOST_B, headers: { authorization: `Bearer ${PLACEHOLDER}` } });
+      assert.equal(r.status, 403);
+      assert.equal(upstreamHits.length, 0);
+      assert.equal(platform.swapCalls.length, 0);
+    });
+
+    it("a platform that does not know purpose: scrub reads fall back to plain reads", async () => {
+      platform.rejectPurpose = true;
+      platform.extraSecrets = [];
+      echoMode.extra = "";
+      // Placeholder-free request to the host the only live secret allows: works as before the field existed.
+      const r = await get({});
+      assert.equal(r.status, 200);
+      assert.ok(!r.body.includes(SECRET));
+      const items = platform.swapCalls.map((c) => c.items[0]);
+      assert.equal(items.length, 2);
+      assert.equal(items[0].purpose, "scrub");
+      assert.ok(!("purpose" in items[1]), "the retry is a plain read");
+    });
   });
 
   it("swap denied -> 502 and nothing reaches the upstream", async () => {

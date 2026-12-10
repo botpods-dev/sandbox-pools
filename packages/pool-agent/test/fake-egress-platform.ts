@@ -19,8 +19,12 @@ export class FakeEgressPlatform {
   grant = newRunGrant();
   allowedHosts = [HOST];
   agentAllowedHosts: string[] = [];
+  /** Additional live secrets (name, placeholder, value, allowed hosts). */
+  extraSecrets: Array<{ secretName: string; placeholder: string; value: string; allowedHosts: string[] }> = [];
   /** "ok" | "denied" | "stale-once" | 429 */
   swapMode: "ok" | "denied" | "stale-once" | 429 = "ok";
+  /** Models a platform that predates `purpose`: any item carrying it is refused as malformed. */
+  rejectPurpose = false;
   private staleServed = false;
 
   constructor(readonly identity: () => EgressIdentity) {}
@@ -35,6 +39,8 @@ export class FakeEgressPlatform {
     this.staleServed = false;
     this.allowedHosts = [HOST];
     this.agentAllowedHosts = [];
+    this.extraSecrets = [];
+    this.rejectPurpose = false;
   }
 
   async start(): Promise<void> {
@@ -70,7 +76,8 @@ export class FakeEgressPlatform {
         ok: true,
         snapshot: {
           allowedHosts: this.agentAllowedHosts,
-          placeholders: [{ placeholder: PLACEHOLDER, runId: "run-1", secretName: "API_KEY", allowedHosts: this.allowedHosts, expiresAt: Date.now() + 3600_000, revision: 3, sessionId: "sess-1" }],
+          placeholders: [{ placeholder: PLACEHOLDER, runId: "run-1", secretName: "API_KEY", allowedHosts: this.allowedHosts, expiresAt: Date.now() + 3600_000, revision: 3, sessionId: "sess-1" },
+            ...this.extraSecrets.map((x) => ({ placeholder: x.placeholder, runId: "run-1", secretName: x.secretName, allowedHosts: x.allowedHosts, expiresAt: Date.now() + 3600_000, revision: 3, sessionId: "sess-1" }))],
           owner: { sessionId: "", userId: "user-1", tenantId: "acct-1" },
         },
         grants: [{ sessionId: "sess-1", sealedGrant, expiresAt: Date.now() + 3600_000 }],
@@ -85,8 +92,15 @@ export class FakeEgressPlatform {
         return json(200, { ok: false, error: "stale" });
       }
       const item = body.items[0];
-      if (item.grant !== this.grant || item.secret !== "API_KEY" || item.sessionId !== "sess-1") return json(403, { error: "forbidden" });
-      const sealed = await seal(this.id.sealing.publicKey, enc.encode(JSON.stringify({ values: body.items.map(() => SECRET) })), `${this.id.poolId}\n${body.key}`);
+      if (item.grant !== this.grant || item.sessionId !== "sess-1") return json(403, { error: "forbidden" });
+      // Host scoping: delivery is released only inside the secret's allowed hosts; a scrub read is released for any host.
+      const known = item.secret === "API_KEY"
+        ? { value: SECRET, allowedHosts: this.allowedHosts }
+        : this.extraSecrets.find((x) => x.secretName === item.secret);
+      if (!known) return json(403, { error: "forbidden" });
+      if (item.purpose !== undefined && (this.rejectPurpose || item.purpose !== "scrub")) return json(400, { error: "bad_request" });
+      if (item.purpose !== "scrub" && !known.allowedHosts.includes(item.host)) return json(200, { ok: false, error: "denied" });
+      const sealed = await seal(this.id.sealing.publicKey, enc.encode(JSON.stringify({ values: [known.value] })), `${this.id.poolId}\n${body.key}`);
       return json(200, { ok: true, sealed });
     }
     json(404, {});

@@ -56,6 +56,12 @@ on your host only inside the egress process, only while a request that needs the
 4. The value replaces the placeholder in the outgoing request. Values in the response are scrubbed before the response
    returns to the sandbox.
 
+To scrub responses, the egress also reads the value of every other live placeholder of the sandbox, even when the
+request carries none. Those reads are marked `purpose: "scrub"` in the swap item: the value is used only to scrub the
+response and is never placed in a request, so the platform may release it for any host. A request to a host outside
+some secret's allowed hosts therefore still works; only the delivery (an item without `purpose`) is restricted to
+the secret's allowed hosts.
+
 Properties:
 
 - **No cache.** Every swap is a call to the platform; a sandbox's access to secret values ends when the platform revokes it (for example when its run ends).

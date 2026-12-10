@@ -34,6 +34,12 @@ export interface EgressDeps {
     runId: string,
     host: string,
     revision?: number | null,
+    /**
+     * "deliver" (default when omitted): the value will be swapped into this request, so the resolver may
+     * restrict it to the secret's allowed hosts. "scrub": the value is only used to scrub the response and is
+     * never placed in a request, so a resolver may release it for any host.
+     */
+    purpose?: "deliver" | "scrub",
   ): Promise<{ value: string } | "stale" | null>;
   fetchImpl(request: Request): Promise<Response>;
   now(): number;
@@ -203,15 +209,19 @@ export async function handleEgressRequest(
   // snapshot is reloaded once, token hosts are rechecked, and the read is
   // retried; a second "stale" is a 502.
   const prepared = new Set<string>();
-  const resolveForRequest = async (name: string, run: string, host: string, revision?: number | null) => {
+  // Only secrets whose placeholder appears in this request are resolved for delivery; every other live secret is
+  // resolved for scrubbing only (its value may never be swapped into the request).
+  const resolveForRequest = async (name: string, run: string, host: string, revision?: number | null, purpose: "deliver" | "scrub" = "deliver") => {
     const token = live.find(p => p.secretName === name && p.runId === run)?.placeholder;
     if (token && found.includes(token) && Number.isSafeInteger(revision) && revision! > 0 && deps.prepareActual && deps.validatePrepared) {
       try { const value = await deps.prepareActual(token, host); prepared.add(token); return { value }; }
       catch { return null; }
     }
-    return deps.resolveSecret(name, run, host, revision);
+    return deps.resolveSecret(name, run, host, revision, purpose);
   };
-  let secrets = await secretValues(live, host, resolveForRequest);
+  const deliveredKeys = () => new Set(found.map((t) => byPlaceholder.get(t)).filter((r): r is LivePlaceholder => r !== undefined).map((r) => `${r.runId}${r.secretName}`));
+  let delivered = deliveredKeys();
+  let secrets = await secretValues(live, host, resolveForRequest, delivered);
   if (secrets === "stale") {
     snapshot = identity.shared
       ? (deps.loadShared ? await deps.loadShared(identity.sandboxName) : null)
@@ -237,7 +247,8 @@ export async function handleEgressRequest(
       return { type: "response", response: blockedResponse() };
     }
     prepared.clear();
-    secrets = await secretValues(live, host, resolveForRequest);
+    delivered = deliveredKeys();
+    secrets = await secretValues(live, host, resolveForRequest, delivered);
     if (secrets === "stale") secrets = null;
   }
   if (secrets === null) {
@@ -293,6 +304,15 @@ export async function handleEgressRequest(
         const actual=await deps.resolveSwap(token,host);
         if(actual !== secrets.get(`${row.runId}${row.secretName}`)) throw new Error("credential changed during scan");
       } catch { return {type:"response",response:new Response("credential delivery denied",{status:502})}; }
+    }
+  }
+  // Guarantee: only values resolved for delivery are ever swapped into the request. A found token whose key is
+  // not in `delivered` would hold a scrub-only value, so fail closed.
+  for (const token of found) {
+    const row = byPlaceholder.get(token)!;
+    if (!delivered.has(`${row.runId}${row.secretName}`)) {
+      log(eventFor(eventHost, method, { status: 502, blocked: false, bodyScan }));
+      return { type: "response", response: new Response("egress error", { status: 502 }) };
     }
   }
   const swapPairs: Replacement[] = found.map((token) => {
@@ -441,14 +461,16 @@ async function secretValues(
     runId: string,
     host: string,
     revision?: number | null,
+    purpose?: "deliver" | "scrub",
   ) => Promise<{ value: string } | "stale" | null>,
+  delivered: Set<string>,
 ): Promise<Map<string, string> | "stale" | null> {
   const values = new Map<string, string>();
   for (const row of live) {
     // Cache key: run id plus secret name.
     const key = `${row.runId}${row.secretName}`;
     if (values.has(key)) continue;
-    const result = await resolveSecret(row.secretName, row.runId, host, row.revision ?? null);
+    const result = await resolveSecret(row.secretName, row.runId, host, row.revision ?? null, delivered.has(key) ? "deliver" : "scrub");
     if (result === "stale") return "stale";
     if (result === null || result.value.length === 0) return null;
     // Fail closed on short values: below MIN_SCRUB_VALUE_BYTES the response
