@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "description": "Docker Compose sandbox pool: orchestrator, egress, Docker driver, image and operator bundle.",
   "exports": { ".": "./src/index.ts", "./testing": "./test/fake-docker.ts" },
   "scripts": {

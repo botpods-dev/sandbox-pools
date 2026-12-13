@@ -127,4 +127,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability see [SECURITY.
 
 ## License
 
-License: to be decided
+Licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE).

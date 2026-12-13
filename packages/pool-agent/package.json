@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "description": "Provider-independent sandbox pool agent: enrollment, tunnel client, egress proxy core and driver interface.",
   "exports": { ".": "./src/index.ts" },
   "dependencies": {
