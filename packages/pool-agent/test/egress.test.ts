@@ -90,6 +90,13 @@ describe("egress proxy", () => {
     for (const ip of ["127.0.0.1", "10.1.2.3", "172.17.0.2", "192.168.1.1", "169.254.169.254", "::1", "fd00::1", "::ffff:10.0.0.1"]) {
       assert.equal(isPublicIp(ip), false, ip);
     }
+    // NAT64 (64:ff9b::/96) and 6to4 (2002::/16) embed an IPv4 address, so the whole prefixes are refused.
+    for (const ip of ["64:ff9b::a00:1", "64:ff9b::10.0.0.1", "64:ff9b::808:808", "2002:a00:1::", "2002:c0a8:101::1", "2002:ffff:ffff:ffff:ffff:ffff:ffff:ffff"]) {
+      assert.equal(isPublicIp(ip), false, ip);
+    }
+    for (const ip of ["2001:4860:4860::8888", "2606:4700:4700::1111", "64:ff9c::1", "2003::1"]) {
+      assert.equal(isPublicIp(ip), true, ip);
+    }
     const strict = createSandboxProxy({ registry, listen: { host: "127.0.0.2", port: 0 } });
     const port = (await listen(strict, { host: "127.0.0.2", port: 0 })).port;
     servers.push(strict);
