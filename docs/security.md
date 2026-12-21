@@ -21,6 +21,8 @@ to do, and how the Compose provider isolates sandboxes from each other and from 
 - Sandboxes reach the internet only through the egress proxy. Destinations that resolve to private, loopback or
   link-local addresses are refused, including at connect time (so DNS rebinding cannot reach your LAN or the control
   network). Sandboxes therefore cannot reach services on your private network, by design.
+  The IPv6 transition prefixes `64:ff9b::/96` (NAT64) and `2002::/16` (6to4) are refused too, because they embed an IPv4
+  address. On an IPv6-only host that relies on NAT64/DNS64, sandboxes therefore cannot reach IPv4-only sites.
 - Limitation: all sandboxes of one pool share one internal network and can reach each other. One pool is meant to serve
   one trust domain.
 

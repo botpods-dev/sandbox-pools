@@ -61,7 +61,11 @@ for (const [net4, p] of [
   ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12],
   ["192.0.0.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15], ["224.0.0.0", 4], ["240.0.0.0", 4],
 ] as const) PRIVATE.addSubnet(net4, p, "ipv4");
-for (const [net6, p] of [["::", 128], ["::1", 128], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8]] as const) PRIVATE.addSubnet(net6, p, "ipv6");
+for (const [net6, p] of [
+  ["::", 128], ["::1", 128], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8],
+  // Transition prefixes that embed an IPv4 address (NAT64, 6to4) and could be translated to a private one.
+  ["64:ff9b::", 96], ["2002::", 16],
+] as const) PRIVATE.addSubnet(net6, p, "ipv6");
 
 /** Default destination policy for sandbox traffic: public unicast addresses only. */
 export function isPublicIp(ip: string): boolean {
