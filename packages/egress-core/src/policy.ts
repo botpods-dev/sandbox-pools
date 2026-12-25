@@ -81,28 +81,34 @@ export function replaceAll(input: string, pairs: Replacement[]): string {
   return out;
 }
 
+/**
+ * Byte version of `replaceAll`: at each position the longest matching `from` wins.
+ * Unmatched stretches are kept as single views, so memory grows with the number of
+ * replacements and not with the body size. Returns `input` itself when nothing matches.
+ */
 export function replaceAllBytes(input: Uint8Array, pairs: Replacement[]): Uint8Array {
-  const encoded = orderedReplacements(pairs).map((pair) => ({
-    from: utf8(pair.from),
-    to: utf8(pair.to),
-  }));
+  // Candidates by first byte, still longest first within each list.
+  const byFirstByte: ({ from: Uint8Array; to: Uint8Array }[] | undefined)[] = new Array(256).fill(undefined);
+  for (const pair of orderedReplacements(pairs)) {
+    const from = utf8(pair.from);
+    (byFirstByte[from[0]!] ??= []).push({ from, to: utf8(pair.to) });
+  }
   const parts: Uint8Array[] = [];
+  let copied = 0;
   let cursor = 0;
   while (cursor < input.length) {
-    let matched = false;
-    for (const pair of encoded) {
-      if (pair.from.length === 0) continue;
-      if (!startsWithBytes(input, cursor, pair.from)) continue;
-      parts.push(pair.to);
-      cursor += pair.from.length;
-      matched = true;
-      break;
-    }
-    if (!matched) {
-      parts.push(input.subarray(cursor, cursor + 1));
+    const match = byFirstByte[input[cursor]!]?.find((pair) => startsWithBytes(input, cursor, pair.from));
+    if (match === undefined) {
       cursor += 1;
+      continue;
     }
+    if (cursor > copied) parts.push(input.subarray(copied, cursor));
+    parts.push(match.to);
+    cursor += match.from.length;
+    copied = cursor;
   }
+  if (copied === 0) return input;
+  if (copied < input.length) parts.push(input.subarray(copied));
   return concatBytes(parts);
 }
 
